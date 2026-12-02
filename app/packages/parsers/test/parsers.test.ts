@@ -4,6 +4,8 @@ import { parseZerodhaTradebook, parseCasText, parseBankCsv, parseAaDeposit, pars
 const S = (f: string) => readFileSync(new URL(`../../../../samples/${f}`, import.meta.url), "utf8");
 describe("helpers", () => {
   it("parses Indian date formats", () => { expect(parseDate("11/09/26")).toBe("2026-09-11"); expect(parseDate("01-Sep-2026")).toBe("2026-09-01"); expect(parseDate("2026-09-01")).toBe("2026-09-01"); expect(parseDate("14-03-2022")).toBe("2022-03-14"); });
+  it("accepts a day/month/year date followed by a time", () => { expect(parseDate("16/12/2025 00:00:00")).toBe("2025-12-16"); expect(parseDate("20/11/2025 09:16")).toBe("2025-11-20"); expect(parseDate("01-09-2026T10:00:00")).toBe("2026-09-01"); });
+  it("still rejects text that is not a date", () => { expect(() => parseDate("16/12/2025 hello")).toThrow(); expect(() => parseDate("not a date")).toThrow(); });
   it("dedup keys are stable", () => { expect(dedupKey(["a", 1])).toBe(dedupKey(["a", 1])); expect(dedupKey(["a", 1])).not.toBe(dedupKey(["a", 2])); });
 });
 describe("zerodha", () => {

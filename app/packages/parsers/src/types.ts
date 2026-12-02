@@ -46,7 +46,8 @@ const MON: Record<string, string> = { jan: "01", feb: "02", mar: "03", apr: "04"
 export function parseDate(v: string): string {
   const s = v.trim();
   let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/); if (m) return `${m[1]}-${m[2]}-${m[3]}`;
-  m = s.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{2,4})$/); if (m) { const y = m[3].length === 2 ? "20" + m[3] : m[3]; return `${y}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`; }
+  // day/month/year, optionally followed by a time that brokers and exporters add ("16/12/2025 00:00:00")
+  m = s.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{2,4})(?:[ T]\d{1,2}:\d{2}(?::\d{2})?)?$/); if (m) { const y = m[3].length === 2 ? "20" + m[3] : m[3]; return `${y}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`; }
   m = s.match(/^(\d{1,2})[- ]([A-Za-z]{3,4})[- ](\d{4})$/); if (m) { const mm = MON[m[2].toLowerCase()]; if (mm) return `${m[3]}-${mm}-${m[1].padStart(2, "0")}`; }
   throw new ParseError(`unrecognised date: ${v}`);
 }
