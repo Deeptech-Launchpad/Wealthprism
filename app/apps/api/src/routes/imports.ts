@@ -314,6 +314,9 @@ export default async function routes(app: FastifyInstance) {
           // a PDF (for example an MOFSL contract note) is read to text first; the readers work on text
           if (buf.subarray(0, 1024).toString("latin1").includes("%PDF")) {
             try { input.text = extractPdfText(buf, ""); } catch (e: any) { return void reply.code(422).send({ title: "This PDF could not be read", detail: e instanceof PdfError && e.code === "password_required" ? "The PDF is password-protected. Import the trade CSV instead, or remove the password first." : "Upload the PDF itself, not a copy or a scan.", status: 422 }); }
+            // only statements and contract notes the app reads can come through here; anything else (a holdings statement, a letter)
+            // would reach the column-mapping screen with no usable columns, so it is refused with a pointer to Documents
+            if (!detect(input.text)) return void reply.code(422).send({ title: "This PDF is not a trade contract note", detail: "Imports reads contract notes and statements the app understands. For this document (for example a holdings statement), upload it in Documents instead; it is stored as proof and does not change holdings.", status: 422 });
           } else input.text = buf.toString("utf8");
           input.filename = part.filename; }
         else { const v = String((part as any).value); if (part.fieldname === "source") input.declared = v; if (part.fieldname === "entity_id") input.entityId = v; if (part.fieldname === "bank_account_id") input.bankAccountId = v; if (part.fieldname === "provider") input.provider = v; if (part.fieldname === "mapping") input.mapping = JSON.parse(v); }
