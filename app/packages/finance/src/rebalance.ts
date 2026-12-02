@@ -12,6 +12,8 @@ export interface RbNeed { id: string; label: string; date: string; amount: numbe
 export interface RbTarget { key: AllocClass; target: number; min?: number | null; max?: number | null }
 export interface RbSnapshot {
   asOf: string; holdings: RbHolding[]; cash: RbCash[]; floatRequired: number; needs: RbNeed[]; targets: RbTarget[]; glideGrowthPct?: number | null;
+  /** The policy's liquidity rule in rupees: months of spending that must stay in cash. Cash below max(float, this) is never deployed. */
+  liquidityFloor?: number; monthlySpend?: number | null; liquidityMonthsMin?: number | null;
   contributions: { label: string; monthly: number; allocClass: AllocClass; instrumentId?: string | null; entityId: string }[];
   rules: TaxRule[]; slabRate: Record<string, number>; exemptionRemaining: Record<string, number>; fyEnd: string;
   buyInstrument: Partial<Record<AllocClass, { id: string; name: string; settlementDays: number }>>;
@@ -179,7 +181,11 @@ export function solve(snap: RbSnapshot, objective: Objective, constraintsIn: Par
   const s: RbSnapshot = { ...snap, holdings, needs: snap.needs.filter((n) => !(opts.excludeNeedIds ?? []).includes(n.id)).sort((a, b) => a.priority - b.priority || a.date.localeCompare(b.date)) };
   const ctx: Ctx = { snap: s, c, usedLotQty: new Map(), exemption: { ...s.exemptionRemaining }, seq: 0, moves: [], warnings: [], exitLoadsAvoided: 0 };
   const before = allocation(s); const total = before[0]?.total ?? 0;
-  const cashTotal = s.cash.reduce((x, k) => x + k.balance, 0); let idle = Math.max(0, cashTotal - s.floatRequired);
+  const cashTotal = s.cash.reduce((x, k) => x + k.balance, 0);
+  // cash that must stay put: the working-capital float, or the policy's liquidity months of spending if that is more
+  const liqFloor = Math.max(0, Number(s.liquidityFloor ?? 0)); const cashFloor = Math.max(s.floatRequired, liqFloor);
+  let idle = Math.max(0, cashTotal - cashFloor);
+  if (liqFloor > s.floatRequired && cashTotal > s.floatRequired) ctx.warnings.push(`cash kept at ${inr(cashFloor)} for the policy's ${s.liquidityMonthsMin ?? "liquidity"} months of spending (the float alone is ${inr(s.floatRequired)}) — ${inr(Math.max(0, cashTotal - cashFloor))} is free to deploy`);
   const coverage: Coverage[] = []; const classAdj: Record<string, number> = {}; let needsPaid = 0; const usedMaturity = new Set<string>();
   // 1. needs, by priority then date: idle cash → maturities → redirected contributions → tax-aware sales
   for (const n of s.needs) {
@@ -218,7 +224,7 @@ export function solve(snap: RbSnapshot, objective: Objective, constraintsIn: Par
   const totalAfterNeeds = mid[0]?.total ?? total;
   const sellCap = r2(totalAfterNeeds * c.max_turnover_pct / 100); let sold = ctx.moves.filter((m) => m.kind === "sell" || m.kind === "redeem").reduce((x, m) => x + m.amount, 0);
   // keep cash inside the policy's own cash range: the float is not the only floor
-  const cashMin = s.targets.find((t) => t.key === "cash")?.min ?? 0; const keepCash = Math.max(0, r2(cashMin / 100 * totalAfterNeeds - s.floatRequired));
+  const cashMin = s.targets.find((t) => t.key === "cash")?.min ?? 0; const keepCash = Math.max(0, r2(cashMin / 100 * totalAfterNeeds - cashFloor));
   let pool = Math.max(0, r2(idle - keepCash)); const pooled: { seq: number; settles: string }[] = [];
   for (const [k, d] of Object.entries(desired)) { const a = mid.find((x) => x.key === k)!; if (a.actual_pct <= d + 0.05 || k === "cash") continue;
     if (UNTRADEABLE.has(k)) { ctx.warnings.push(`${k.replace("_", " ")} is ${a.actual_pct}% against a ${d}% target — it is not sold by an order; put new money into the asset classes that are below target instead`); continue; }
@@ -255,12 +261,15 @@ export function solve(snap: RbSnapshot, objective: Objective, constraintsIn: Par
   const after = allocation(s, classAdj, -needsPaid).filter((a) => s.targets.some((t) => t.key === a.key) || a.value > 0);
   for (const a of after) if (a.status === "breach" && desired[a.key] != null) ctx.warnings.push(`${a.key} still outside its band after the plan (${a.actual_pct}%)`);
   const estTax = r2(moves.reduce((x, m) => x + m.estTax, 0)); if (c.max_tax_cost != null && estTax > c.max_tax_cost) ctx.warnings.push(`estimated tax ${inr(estTax)} above the ${inr(c.max_tax_cost)} cap`);
+  // the policy's liquidity rule after the whole plan: sales come in, buys go out (needs paid later are not netted here)
+  if (liqFloor > 0 && s.monthlySpend && moves.some((m) => m.kind === "buy")) { const cashAfterPlan = r2(cashTotal + moves.filter((m) => m.kind === "sell" || m.kind === "redeem").reduce((x, m) => x + m.amount, 0) - moves.filter((m) => m.kind === "buy").reduce((x, m) => x + m.amount, 0));
+    if (cashAfterPlan < liqFloor) ctx.warnings.push(`after this plan cash would be ${inr(cashAfterPlan)} — ${r2(cashAfterPlan / s.monthlySpend)} months of spending, the policy needs ${s.liquidityMonthsMin ?? "its"} months. Trim the buys or keep more cash`); }
   const turnover = r2(moves.filter((m) => m.kind !== "hold_cash").reduce((x, m) => x + m.amount, 0));
   let bal = r2(idle + moves.filter((m) => m.kind === "hold_cash").reduce((x, m) => x + m.amount, 0)); const timeline = [{ date: s.asOf, event: "idle cash above float", delta: bal, balance: bal }];
   const events = [...moves.filter((m) => m.kind !== "hold_cash").map((m) => ({ date: m.settlesOn, event: `#${m.seq} ${m.what}`, delta: m.kind === "buy" ? -m.amount : m.kind === "sip_change" ? m.amount : m.amount })), ...s.needs.map((n) => ({ date: n.date, event: `need: ${n.label}`, delta: -(n.amount - n.fundedAmount) }))].sort((a, b) => a.date.localeCompare(b.date));
   for (const e of events) { bal = r2(bal + e.delta); timeline.push({ ...e, balance: bal }); }
   const cleaned = moves.map(({ _old, ...m }) => m);
   return { objective, moves: cleaned, allocationAfter: after.map((a) => ({ key: a.key, target: a.target, min: a.min, max: a.max, actual_pct: a.actual_pct, before_pct: before.find((b) => b.key === a.key)?.actual_pct ?? 0, status: a.status })), coverage, cashTimeline: timeline,
-    summary: { turnover, turnover_pct: total ? r2(turnover / total * 100) : 0, est_tax: estTax, est_costs: r2(moves.reduce((x, m) => x + m.estCost + m.exitLoad, 0)), exit_loads_avoided: ctx.exitLoadsAvoided, needs_covered: coverage.filter((x) => x.shortfall <= 0.5).length, needs_uncovered: coverage.filter((x) => x.shortfall > 0.5).length, drift_after_max_pp: r2(Math.max(0, ...after.filter((a) => s.targets.some((t) => t.key === a.key)).map((a) => Math.abs(a.actual_pct - a.target)))), drift_before_max_pp: r2(Math.max(0, ...before.filter((a) => s.targets.some((t) => t.key === a.key)).map((a) => Math.abs(a.actual_pct - a.target)))), total: r2(total), idle_cash: r2(Math.max(0, cashTotal - s.floatRequired)) },
+    summary: { turnover, turnover_pct: total ? r2(turnover / total * 100) : 0, est_tax: estTax, est_costs: r2(moves.reduce((x, m) => x + m.estCost + m.exitLoad, 0)), exit_loads_avoided: ctx.exitLoadsAvoided, needs_covered: coverage.filter((x) => x.shortfall <= 0.5).length, needs_uncovered: coverage.filter((x) => x.shortfall > 0.5).length, drift_after_max_pp: r2(Math.max(0, ...after.filter((a) => s.targets.some((t) => t.key === a.key)).map((a) => Math.abs(a.actual_pct - a.target)))), drift_before_max_pp: r2(Math.max(0, ...before.filter((a) => s.targets.some((t) => t.key === a.key)).map((a) => Math.abs(a.actual_pct - a.target)))), total: r2(total), idle_cash: r2(Math.max(0, cashTotal - cashFloor)) },
     warnings: [...new Set(ctx.warnings)] };
 }
