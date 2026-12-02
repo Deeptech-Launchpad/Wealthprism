@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import { requireFamily, requireRole } from "../lib/auth.js";
 import { withFamily, money } from "../lib/db.js";
 import { detect, parseAny, parseMappedContractNote, headerSignature, parseCasText, parseZerodhaTradebook, parseBankCsv, parseAaDeposit, parseForm26AS, type ParsedInvestmentTxn, type ParsedBankTxn } from "@fo/parsers";
+import { extractPdfText, PdfError } from "@fo/reports";
 import { consumeFifo, foreclosureCreditMatches } from "@fo/finance";
 import { matchActuals } from "../jobs/planning.js";
 import { matchMoves } from "../lib/rebalance.js";
@@ -69,6 +70,11 @@ async function applyInvestmentTxnRow(c: any, familyId: string, entityId: string,
   // a trade already entered by hand (same instrument, date and units) is confirmed by the statement, not added a second time
   const manualMatch = (await c.query("select id from investment_txns where family_id=$1 and entity_id=$2 and instrument_id=$3 and source='manual' and type=$4 and txn_date between $5::date - 1 and $5::date + 1 and abs(quantity - $6) <= greatest(0.001, $6 * 0.005) order by abs(txn_date - $5::date) limit 1", [familyId, entityId, instrumentId, t.type === "sip" ? "sip" : t.type, t.date, t.quantity])).rows[0];
   if (manualMatch) { await c.query("update investment_txns set source='cas', source_ref=$2, hash=$3 where id=$1", [manualMatch.id, jobId, t.ref]); return "matched"; }
+  // the same trade already recorded from another document (a contract note and the trade report both list it): not counted twice.
+  // Matched on entity, security, side, date and units; not on price, because the report's price includes charges and the note's does not.
+  // A row from the same file is never matched, so two tranches of the same size in one file both import.
+  const otherDoc = await c.query("select id from investment_txns where family_id=$1 and entity_id=$2 and instrument_id=$3 and type=$4 and txn_date = $5::date and abs(quantity - $6) <= greatest(0.001, $6 * 0.005) and source_ref is distinct from $7::text limit 1", [familyId, entityId, instrumentId, t.type, t.date, t.quantity, jobId]);
+  if (otherDoc.rows[0]) return "dup";
   const kind = t.type === "sip" ? "sip" : t.type;
   const txnId = (await c.query("insert into investment_txns (family_id, entity_id, account_id, instrument_id, type, txn_date, quantity, price, amount, charges, source, source_ref, hash) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) returning id",
     [familyId, entityId, accountId, instrumentId, kind, t.date, t.quantity, t.price, t.amount, t.charges, t.source, jobId, t.ref])).rows[0].id;
@@ -238,7 +244,7 @@ export async function runImport(c: any, fam: string, userId: string | null, inpu
       }
     } else result = parseAny(text).result;
     total = result.rows.length; err = result.errors.length; log.push(...result.errors.map((e: any) => ({ row: e.row, message: e.message })));
-    if (kind === "cas" || kind === "zerodha") {
+    if (kind === "cas" || kind === "zerodha" || kind === "mofsl_note") {
       // statements without a PAN go to the entity that already holds an account at this provider, else the first entity
       const first = result.rows[0] as ParsedInvestmentTxn | undefined;
       const fallback = entityId
@@ -304,7 +310,12 @@ export default async function routes(app: FastifyInstance) {
     if (req.isMultipart()) {
       const parts = req.parts();
       for await (const part of parts) {
-        if (part.type === "file") { const buf = await part.toBuffer(); if (buf.length > MAX_BYTES) return void reply.code(413).send({ title: "File too large", status: 413 }); input.text = buf.toString("utf8"); input.filename = part.filename; }
+        if (part.type === "file") { const buf = await part.toBuffer(); if (buf.length > MAX_BYTES) return void reply.code(413).send({ title: "File too large", status: 413 });
+          // a PDF (for example an MOFSL contract note) is read to text first; the readers work on text
+          if (buf.subarray(0, 1024).toString("latin1").includes("%PDF")) {
+            try { input.text = extractPdfText(buf, ""); } catch (e: any) { return void reply.code(422).send({ title: "This PDF could not be read", detail: e instanceof PdfError && e.code === "password_required" ? "The PDF is password-protected. Import the trade CSV instead, or remove the password first." : "Upload the PDF itself, not a copy or a scan.", status: 422 }); }
+          } else input.text = buf.toString("utf8");
+          input.filename = part.filename; }
         else { const v = String((part as any).value); if (part.fieldname === "source") input.declared = v; if (part.fieldname === "entity_id") input.entityId = v; if (part.fieldname === "bank_account_id") input.bankAccountId = v; if (part.fieldname === "provider") input.provider = v; if (part.fieldname === "mapping") input.mapping = JSON.parse(v); }
       }
     } else {
