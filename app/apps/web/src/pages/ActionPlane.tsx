@@ -10,6 +10,20 @@ const inp = { background: "#fff", color: "var(--ink)", borderColor: "var(--line)
 const label = (s?: string | null) => (s ?? "").replace(/_/g, " ");
 const tone = (s?: string | null) => (s === "pending_approval" || s === "pending_auth" || s === "pending" ? "amber" : s === "policy_failed" || s === "failed" || s === "rejected" || s === "expired" || s === "error" || s === "revoked" ? "red" : s === "approved" || s === "queued" || s === "submitted" || s === "partially_filled" ? "blue" : s === "filled" || s === "reconciled" || s === "posted" || s === "active" || s === "sandbox" || s === "done" ? "teal" : undefined);
 const role = () => session.get()?.families.find((f) => f.id === session.family())?.role ?? "viewer";
+/** Plain-language stage: says who the intent is waiting on, not just its database status. */
+const stage = (i: any): string => {
+  const s = i.status, n = (i.approvals ?? []).length, need = i.approvers_required ?? 1;
+  if (s === "pending_approval") return `Waiting for approval (${n} of ${need})`;
+  if (["approved", "queued", "submitted"].includes(s) && i.route === "assisted") return "Waiting for you to place the order, then Confirm done";
+  if (s === "approved") return "Approved, waiting for the executor";
+  if (s === "queued") return "Queued for the executor";
+  if (s === "submitted") return "Sent to the broker, waiting for the fill";
+  if (s === "partially_filled") return "Partly filled, waiting for the rest";
+  if (s === "filled") return "You confirmed the order, waiting for the import to match the trade";
+  if (s === "reconciled") return "Matched to the broker trade. Done";
+  if (s === "policy_failed") return "Blocked by a policy check. Edit and resubmit";
+  return label(s);
+};
 function Field({ label: l, children }: { label: string; children: React.ReactNode }) { return <label className="field">{l}{children}</label>; }
 function useAction(after?: () => void) {
   const [busy, setBusy] = useState(""); const [err, setErr] = useState(""); const [note, setNote] = useState("");
@@ -100,9 +114,10 @@ function History({ focus }: { focus: string | null }) {
   return (<div className="grid-2" style={{ alignItems: "start", gridTemplateColumns: "3fr 2fr" }}>
     <Card title="Execution audit" action={<span className="small mute">{list.data.items.length} intents</span>}>
       {act.msg}
-      <table className="tbl"><thead><tr><th>Intent</th><th>Kind</th><th>Entity</th><th className="num">Amount</th><th>By</th><th>Route</th><th>Status</th></tr></thead><tbody>{list.data.items.map((i: any) => <tr key={i.id} style={{ cursor: "pointer", background: sel === i.id ? "#F6F8FB" : undefined }} onClick={() => setSel(i.id)}><td className="small">{i.payload?.instrument?.name ?? i.payload?.payee?.name ?? i.payload?.name ?? i.rationale ?? "—"}</td><td className="small">{label(i.kind)}</td><td className="small">{i.entity_name}</td><td className="num">{inr(i.amount)}</td><td className="small">{i.proposed_by_name ?? i.proposed_by_kind}</td><td className="small">{i.route ?? ""}</td><td><Pill tone={tone(i.status)}>{label(i.status)}</Pill></td></tr>)}</tbody></table>
+      <table className="tbl"><thead><tr><th>Intent</th><th>Kind</th><th>Entity</th><th className="num">Amount</th><th>By</th><th>Route</th><th>Status</th></tr></thead><tbody>{list.data.items.map((i: any) => <tr key={i.id} style={{ cursor: "pointer", background: sel === i.id ? "#F6F8FB" : undefined }} onClick={() => setSel(i.id)}><td className="small">{i.payload?.instrument?.name ?? i.payload?.payee?.name ?? i.payload?.name ?? i.rationale ?? "—"}</td><td className="small">{label(i.kind)}</td><td className="small">{i.entity_name}</td><td className="num">{inr(i.amount)}</td><td className="small">{i.proposed_by_name ?? i.proposed_by_kind}</td><td className="small">{i.route ?? ""}</td><td><Pill tone={tone(i.status)}>{label(i.status)}</Pill><div className="small mute">{stage(i)}</div></td></tr>)}</tbody></table>
     </Card>
     {d.data && <Card title={`${label(d.data.kind)} · ${inr(d.data.amount)}`} action={<div className="row gap"><Pill tone={tone(d.data.status)}>{label(d.data.status)}</Pill>{["submitted", "partially_filled"].includes(d.data.status) && <button className="btn btn-s" disabled={!!act.busy} onClick={() => act.run("poll", async () => { const r: any = await api(`/actions/${sel}/poll`, { method: "POST" }); return `now ${label(r.status)}`; })}><RefreshCw size={14} /> Poll</button>}{["pending_approval", "approved", "queued", "submitted"].includes(d.data.status) && <button className="btn btn-s" disabled={!!act.busy} onClick={() => act.run("cancel", async () => { const r: any = await api(`/actions/${sel}/cancel`, { method: "POST" }); return `now ${label(r.status)}`; })}><X size={14} /> Cancel</button>}</div>}>
+      <div className="attn small"><span style={{ flex: 1 }}>Stage</span><b>{stage(d.data)}</b></div>
       <div className="attn small"><span style={{ flex: 1 }}>Proposed by <b>{d.data.proposed_by_name ?? d.data.proposed_by_kind}</b></span><span className="mute">{fmtDate(d.data.created_at)}</span></div>
       <div className="attn small"><span style={{ flex: 1 }}>Approved by {(d.data.approvals ?? []).length ? (d.data.approvals ?? []).map((a: any, i: number) => <span key={a.approver_user_id}>{i > 0 ? ", " : ""}<b>{a.name}</b> ({a.auth_method})</span>) : <span className="mute">nobody yet</span>}</span>{!!(d.data.approvals ?? []).length && <span className="mute">{fmtDate(d.data.approvals[d.data.approvals.length - 1].decided_at)}</span>}</div>
       {d.data.instruction && ["queued", "submitted", "approved"].includes(d.data.status) && <div style={{ background: "#F6F8FB", padding: 10, borderRadius: 8, marginBottom: 8 }} className="small"><b>{d.data.instruction.title}</b><ol>{d.data.instruction.steps.map((s: string, i: number) => <li key={i}>{s}</li>)}</ol>{d.data.instruction.url && <a href={d.data.instruction.url} target="_blank" rel="noreferrer">Open</a>}<div className="row gap" style={{ marginTop: 6 }}><input style={inp} placeholder={d.data.instruction.reference_hint} value={ref} onChange={(e) => setRef(e.target.value)} /><button className="btn btn-p" disabled={!ref || !!act.busy} onClick={() => act.run("confirm", async () => { await api(`/actions/${sel}/confirm`, { method: "POST", body: JSON.stringify({ reference: ref }) }); setRef(""); return "Confirmed — the next import reconciles it"; })}><Check size={14} /> Confirm done</button></div></div>}
