@@ -63,7 +63,7 @@ export default async function routes(app: FastifyInstance) {
   }));
   app.get("/oversight", async (req) => withFamily(req.family!.familyId, async (c) => ({
     pending: (await c.query("select id, kind, amount, entity_id, status, created_at, expires_at from action_intents where status='pending_approval' order by created_at")).rows,
-    in_flight: (await c.query("select id, kind, amount, status from action_intents where status in ('approved','queued','submitted','partially_filled')")).rows,
+    in_flight: (await c.query("select id, kind, amount, status from action_intents where status in ('approved','queued','submitted','partially_filled','filled')")).rows,
     failed_24h: (await c.query("select id, kind, amount, status from action_intents where status='failed' and updated_at > now()-interval '24 hours'")).rows,
     kill_switch: (await c.query("select * from kill_switches where family_id=$1", [req.family!.familyId])).rows[0] ?? { paused: false },
     connectors: (await c.query("select id, provider, label, status, session_expires_at, sandbox, last_health_at, last_error, (select count(*) from action_executions x where x.connector_id=connectors.id and x.status='failed' and x.submitted_at > now()-interval '24 hours') failures_24h from connectors where revoked_at is null order by created_at")).rows,
