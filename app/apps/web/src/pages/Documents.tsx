@@ -49,8 +49,8 @@ function Library() {
           <Field label="File (PDF, JPG, PNG, XLS(X), DOCX, CSV, TXT · 25 MB)"><input type="file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></Field>
           <Field label="Entity"><select style={inp} value={form.entity_id} onChange={(e) => setForm({ ...form, entity_id: e.target.value })}><option value="">—</option>{(ents.data ?? []).map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</select></Field>
           <Field label="Link to"><select style={inp} value={form.linked_type} onChange={(e) => setForm({ ...form, linked_type: e.target.value })}><option value="">—</option>{["property", "lease", "holding", "private_investment", "insurance_policy", "liability", "plan_scenario", "policy_version"].map((t) => <option key={t} value={t}>{t.replace(/_/g, " ")}</option>)}</select></Field>
-          <Field label="Linked id"><input style={{ ...inp, width: 250 }} placeholder="uuid" value={form.linked_id} onChange={(e) => setForm({ ...form, linked_id: e.target.value })} /></Field>
-          <Field label="PDF password"><input style={{ ...inp, width: 120 }} type="password" placeholder="PAN for CAS" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></Field>
+          <Field label="Linked id"><input style={{ ...inp, width: 250 }} placeholder="uuid" name="doc-linked-id" autoComplete="off" value={form.linked_id} onChange={(e) => setForm({ ...form, linked_id: e.target.value })} /></Field>
+          <Field label="PDF password"><input style={{ ...inp, width: 120 }} type="password" name="doc-pdf-password" autoComplete="new-password" placeholder="PAN for CAS" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></Field>
           <button className="btn btn-p" disabled={!file || !!act.busy} onClick={upload}><Upload size={14} /> Upload</button>
         </div>}
         {act.msg}
