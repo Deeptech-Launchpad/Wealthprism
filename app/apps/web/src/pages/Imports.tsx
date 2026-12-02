@@ -37,6 +37,8 @@ export function ImportPanel({ kind = "statement", bankAccountId, onDone }: { kin
       for (const [k, v] of Object.entries(extra)) form.append(k, v);
       const r = await apiUpload<JobResult>("/imports", form);
       setResult(r);
+      // the file has been sent: clear it so Import cannot be pressed again for the same file (a new file must be chosen)
+      setFile(null); if (input.current) input.current.value = "";
       if (r.status_code === 202 && r.detected_headers) {
         const guess: Record<string, string> = {};
         for (const h of r.detected_headers) {
@@ -95,7 +97,8 @@ export function ImportPanel({ kind = "statement", bankAccountId, onDone }: { kin
       </div>
       {error && <div className="err">{error}</div>}
       {result && result.status_code !== 202 && (
-        <div className="attn" style={{ borderBottom: 0 }}>
+        <div className="attn" role="status" style={{ borderBottom: 0 }}>
+          <b>{result.title || result.status === "failed" ? "Import failed" : "Import finished"}</b>
           <Pill tone={result.title ? "red" : result.status === "done" ? "teal" : result.status === "failed" ? "red" : "amber"}>{result.duplicate_of_previous_upload ? "already imported" : result.title ?? result.status}</Pill>{result.detail && <div className="small" style={{ color: "var(--red)", marginTop: 4 }}>{result.detail}</div>}
           <span className="small">{result.duplicate_of_previous_upload ? "This exact file was imported before — nothing changed." : `${result.rows_ok ?? 0} of ${result.rows_total ?? 0} rows applied${result.rows_error ? `, ${result.rows_error} errors` : ""}`}</span>
           {!!result.errors?.length && <span className="small mute">{result.errors.slice(0, 3).map((l) => (l.row ? `row ${l.row}: ` : "") + l.message).join(" · ")}</span>}
