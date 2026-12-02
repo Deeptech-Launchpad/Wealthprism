@@ -13,7 +13,7 @@ export const mfaToken = (userId: string) => jwt.sign({ sub: userId, typ: "mfa" }
 const devBypass = (code: string) => process.env.NODE_ENV !== "production" && code === "000000";
 
 export default async function mfaRoutes(app: FastifyInstance) {
-  app.post("/auth/mfa/verify", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (req, reply) => {
+  app.post("/auth/mfa/verify", { config: { rateLimit: { max: Number(process.env.AUTH_RATE_LIMIT_MAX ?? 10), timeWindow: "1 minute" } } }, async (req, reply) => {
     const b = z.object({ mfa_token: z.string(), code: z.string().regex(/^\d{6}$/) }).parse(req.body);
     let p: any; try { p = jwt.verify(b.mfa_token, config.jwtSecret); } catch { return void reply.code(401).send({ title: "MFA token expired — sign in again", status: 401 }); }
     if (p.typ !== "mfa") return void reply.code(401).send({ title: "Not an MFA token", status: 401 });

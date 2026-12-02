@@ -10,7 +10,8 @@ import { config } from "../config.js";
 import { mfaToken } from "./auth_mfa.js";
 import { deliver } from "../lib/delivery.js";
 export default async function routes(app: FastifyInstance) {
-  app.post("/auth/login", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (req, reply) => {
+  // route limits override the global one, so the test run raises these too (AUTH_RATE_LIMIT_MAX); live keeps 10
+  app.post("/auth/login", { config: { rateLimit: { max: Number(process.env.AUTH_RATE_LIMIT_MAX ?? 10), timeWindow: "1 minute" } } }, async (req, reply) => {
     const body = z.object({ email: z.string().email(), password: z.string().min(1) }).parse(req.body);
     const user = await verifyPassword(body.email, body.password);
     if (!user) return void reply.code(401).send({ title: "Invalid credentials", status: 401 });
@@ -23,7 +24,7 @@ export default async function routes(app: FastifyInstance) {
   // public: lets the login page show or hide sign-up. Open unless the server sets ALLOW_SIGNUP=false (invite-only).
   app.get("/auth/config", async () => ({ signup_open: process.env.ALLOW_SIGNUP !== "false" }));
 
-  app.post("/auth/register", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (req, reply) => {
+  app.post("/auth/register", { config: { rateLimit: { max: Number(process.env.AUTH_RATE_LIMIT_MAX ?? 10), timeWindow: "1 minute" } } }, async (req, reply) => {
     // a public server turns this off (ALLOW_SIGNUP=false); owners are then created with the create-owner command or invited by an existing owner
     if (process.env.ALLOW_SIGNUP === "false") return void reply.code(403).send({ title: "Sign-up is closed on this server. Ask an owner to invite you.", status: 403 });
     const body = z.object({ email: z.string().email(), password: z.string().min(8), name: z.string().min(1).max(120), family_name: z.string().min(2).max(120) }).parse(req.body);
