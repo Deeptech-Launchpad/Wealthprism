@@ -37,6 +37,8 @@ export function ImportPanel({ kind = "statement", bankAccountId, onDone }: { kin
       for (const [k, v] of Object.entries(extra)) form.append(k, v);
       const r = await apiUpload<JobResult>("/imports", form);
       setResult(r);
+      // the file has been sent: clear it so Import cannot be pressed again for the same file (a new file must be chosen)
+      setFile(null); if (input.current) input.current.value = "";
       if (r.status_code === 202 && r.detected_headers) {
         const guess: Record<string, string> = {};
         for (const h of r.detected_headers) {
@@ -70,7 +72,7 @@ export function ImportPanel({ kind = "statement", bankAccountId, onDone }: { kin
       <div className={`drop ${drag ? "on" : ""}`} onClick={() => input.current?.click()}
         onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
         onDrop={(e) => { e.preventDefault(); setDrag(false); pick(e.dataTransfer.files[0]); }}>
-        <input ref={input} type="file" hidden accept=".csv,.txt,.json,text/*,application/json" onClick={(e) => e.stopPropagation()} onChange={(e) => pick(e.target.files?.[0])} />
+        <input ref={input} type="file" hidden accept=".csv,.txt,.json,.pdf,text/*,application/json,application/pdf" onClick={(e) => e.stopPropagation()} onChange={(e) => pick(e.target.files?.[0])} />
         <Upload size={18} style={{ color: "var(--mute)" }} />
         <div><b>{file ? file.name : kind === "bank" ? "Drop a bank statement CSV or AA JSON" : "Drop a CAS text, tradebook or contract note CSV, or Form 26AS"}</b></div>
         <div className="small mute">{kind === "bank" ? "HDFC, ICICI, SBI, Kotak and Axis layouts are recognised automatically" : "CAMS / KFintech CAS · Zerodha tradebook · any broker via the mapping assistant · TRACES 26AS · up to 25 MB"}</div>
@@ -95,7 +97,8 @@ export function ImportPanel({ kind = "statement", bankAccountId, onDone }: { kin
       </div>
       {error && <div className="err">{error}</div>}
       {result && result.status_code !== 202 && (
-        <div className="attn" style={{ borderBottom: 0 }}>
+        <div className="attn" role="status" style={{ borderBottom: 0 }}>
+          <b>{result.title || result.status === "failed" ? "Import failed" : "Import finished"}</b>
           <Pill tone={result.title ? "red" : result.status === "done" ? "teal" : result.status === "failed" ? "red" : "amber"}>{result.duplicate_of_previous_upload ? "already imported" : result.title ?? result.status}</Pill>{result.detail && <div className="small" style={{ color: "var(--red)", marginTop: 4 }}>{result.detail}</div>}
           <span className="small">{result.duplicate_of_previous_upload ? "This exact file was imported before — nothing changed." : `${result.rows_ok ?? 0} of ${result.rows_total ?? 0} rows applied${result.rows_error ? `, ${result.rows_error} errors` : ""}`}</span>
           {!!result.errors?.length && <span className="small mute">{result.errors.slice(0, 3).map((l) => (l.row ? `row ${l.row}: ` : "") + l.message).join(" · ")}</span>}
