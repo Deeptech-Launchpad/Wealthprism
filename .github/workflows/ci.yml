@@ -54,6 +54,9 @@ jobs:
           DATABASE_URL: postgres://app_user:app@localhost:5432/familyoffice
           EXECUTOR_DATABASE_URL: postgres://executor_user:exec@localhost:5432/familyoffice
           LOG_LEVEL: silent
+          # the whole suite sends its requests from one address; at the live limit (300/min) the
+          # external-viewer test got 429 instead of 403. The live server keeps its default.
+          RATE_LIMIT_MAX: 100000
       - run: pnpm --filter @fo/web build
         working-directory: app
       - run: pnpm --filter @fo/mobile typecheck
