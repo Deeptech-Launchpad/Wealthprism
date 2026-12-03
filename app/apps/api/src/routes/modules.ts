@@ -13,7 +13,7 @@ export default async function routes(app: FastifyInstance) {
   app.get("/actions", async (req) => withFamily(req.family!.familyId, async (c) => {
     const q = req.query as any; const params: any[] = []; let w = "where 1=1";
     if (q.status) { params.push(q.status); w += ` and i.status=$${params.length}`; }
-    const r = await c.query(`select i.*, e.name as entity_name, u.name as proposed_by_name, (select json_agg(json_build_object('approver_user_id', a.approver_user_id, 'name', au.name, 'decision', a.decision, 'auth_method', a.auth_method, 'decided_at', a.decided_at)) from action_approvals a join users au on au.id=a.approver_user_id where a.intent_id=i.id) as approvals
+    const r = await c.query(`select i.*, e.name as entity_name, u.name as proposed_by_name, (select json_agg(json_build_object('approver_user_id', a.approver_user_id, 'name', au.name, 'decision', a.decision, 'auth_method', a.auth_method, 'decided_at', a.decided_at, 'role', fm.role)) from action_approvals a join users au on au.id=a.approver_user_id left join family_members fm on fm.user_id=a.approver_user_id and fm.family_id=i.family_id where a.intent_id=i.id) as approvals
       from action_intents i join entities e on e.id=i.entity_id left join users u on u.id=i.proposed_by_user_id ${w} order by i.created_at desc limit 200`, params);
     return { items: r.rows, next_cursor: null };
   }));
@@ -37,6 +37,9 @@ export default async function routes(app: FastifyInstance) {
   app.post("/actions/:id/approve", { preHandler: requireRole("owner", "member") }, async (req, reply) => withFamily(req.family!.familyId, async (c) => {
     const { id } = req.params as any; const b = z.object({ auth_method: z.enum(["totp", "biometric", "passkey"]), auth_proof: z.string(), note: z.string().optional() }).parse(req.body);
     if (!(await verifyStepUp(req.user!.id, b.auth_method, b.auth_proof))) return void reply.code(403).send({ title: "Step-up failed", status: 403 });
+    const cur = (await c.query("select status from action_intents where id=$1", [id])).rows[0];
+    if (!cur) return void reply.code(404).send({ title: "Intent not found", status: 404 });
+    if (cur.status !== "pending_approval") return void reply.code(409).send({ title: `This order is already ${String(cur.status).replace(/_/g, " ")}, so it cannot be approved now`, status: 409 });
     try {
       await c.query("insert into action_approvals (family_id, intent_id, approver_user_id, decision, note, auth_method, ip, user_agent) values ($1,$2,$3,'approved',$4,$5,$6,$7)", [req.family!.familyId, id, req.user!.id, b.note ?? null, b.auth_method, req.ip, req.headers["user-agent"] ?? null]);
     } catch (e: any) { return void reply.code(403).send({ title: e.message, status: 403 }); }
@@ -48,9 +51,14 @@ export default async function routes(app: FastifyInstance) {
     }
     return (await c.query("select * from action_intents where id=$1", [id])).rows[0];
   }));
-  app.post("/actions/:id/reject", { preHandler: requireRole("owner", "member") }, async (req) => withFamily(req.family!.familyId, async (c) => {
+  app.post("/actions/:id/reject", { preHandler: requireRole("owner", "member") }, async (req, reply) => withFamily(req.family!.familyId, async (c) => {
     const { id } = req.params as any; const b = z.object({ note: z.string().optional() }).parse(req.body ?? {});
-    await c.query("insert into action_approvals (family_id, intent_id, approver_user_id, decision, note, auth_method) values ($1,$2,$3,'rejected',$4,'totp') on conflict do nothing", [req.family!.familyId, id, req.user!.id, b.note ?? null]);
+    const cur = (await c.query("select status from action_intents where id=$1", [id])).rows[0];
+    if (!cur) return void reply.code(404).send({ title: "Intent not found", status: 404 });
+    if (cur.status !== "pending_approval") return void reply.code(409).send({ title: `This order is already ${String(cur.status).replace(/_/g, " ")}, so it cannot be rejected now`, status: 409 });
+    try {
+      await c.query("insert into action_approvals (family_id, intent_id, approver_user_id, decision, note, auth_method) values ($1,$2,$3,'rejected',$4,'totp') on conflict do nothing", [req.family!.familyId, id, req.user!.id, b.note ?? null]);
+    } catch (e: any) { return void reply.code(403).send({ title: e.message, status: 403 }); }
     const r = (await c.query("update action_intents set status='rejected' where id=$1 returning *", [id])).rows[0];
     await resolveApprovalNotice(c, req.family!.familyId, id, "rejected", req.user!.name).catch(() => null);
     return r;
