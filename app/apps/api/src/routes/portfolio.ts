@@ -32,7 +32,7 @@ export default async function routes(app: FastifyInstance) {
       const params: any[] = []; let sql = HOLDINGS_SQL;
       if (q.entity_id) { params.push(q.entity_id); sql += ` and h.entity_id = $${params.length}`; }
       if (q.bucket) { params.push(q.bucket); sql += ` and h.bucket = $${params.length}`; }
-      const { rows } = await c.query(sql + " order by value desc", params);
+      const { rows } = await c.query(sql + " and h.quantity <> 0 order by value desc", params);
       // XIRR since inception on the open lots: each remaining lot is an outflow on its buy date, today's value the inflow
       const lots = (await c.query("select holding_id, buy_date, remaining_qty, unit_cost, charges, quantity from lots where remaining_qty > 0")).rows;
       const xirrOf = (r: any) => { const ls = lots.filter((l) => l.holding_id === r.id); if (!ls.length || Number(r.value) <= 0) return null; if (Date.now() - Math.min(...ls.map((l) => new Date(l.buy_date).getTime())) < 30 * 864e5) return null; try { const v = xirr([...ls.map((l) => ({ date: new Date(l.buy_date), amount: -(Number(l.remaining_qty) * Number(l.unit_cost) + Number(l.charges) * Number(l.remaining_qty) / Number(l.quantity)) })), { date: new Date(), amount: Number(r.value) }]); return Number.isFinite(v) ? +(v * 100).toFixed(2) : null; } catch { return null; } };

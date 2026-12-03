@@ -71,7 +71,7 @@ function Approvals({ focus, onOpen }: { focus: string | null; onOpen: (id: strin
   const items: any[] = list.data.items; const batches = [...new Set(items.map((i) => i.batch_id).filter(Boolean))];
   return (<div className="grid-2" style={{ alignItems: "start" }}>
     <div>
-      <Card title={`${items.length} pending · ${inr(items.reduce((s, i) => s + Number(i.amount), 0))}`} action={<div className="row gap">{canApprove && batches.map((b) => <button key={b} className="btn btn-s" disabled={!!act.busy} onClick={() => batch(b)}><Fingerprint size={14} /> Approve batch ({items.filter((i) => i.batch_id === b).length})</button>)}</div>}>
+      <Card title={`${items.length} pending · ${inr(items.reduce((s, i) => s + Number(i.amount), 0))}`} action={<div className="row gap">{canApprove && batches.filter((b) => items.some((i) => i.batch_id === b && i.proposed_by_user_id !== session.get()?.user.id)).map((b) => <button key={b} className="btn btn-s" disabled={!!act.busy} onClick={() => batch(b)}><Fingerprint size={14} /> Approve batch ({items.filter((i) => i.batch_id === b).length})</button>)}</div>}>
         {act.msg}
         {items.map((i) => <div key={i.id} className="attn" style={{ cursor: "pointer", background: id === i.id ? "#F6F8FB" : undefined }} onClick={() => setSel(i.id)}><span style={{ flex: 1 }}><b>{label(i.kind)}</b> · {inr(i.amount)} · {i.entity_name}<div className="small mute">by {i.proposed_by_name ?? i.proposed_by_kind} · {i.rationale ?? i.payload?.instrument?.name ?? i.payload?.payee?.name ?? ""} · {i.route ?? "executable"} · needs {i.approvers_required}{i.batch_id ? " · batch" : ""}</div></span><Pill tone={tone(i.status)}>{label(i.status)}</Pill></div>)}
         {!items.length && <div className="small mute">Nothing pending.</div>}

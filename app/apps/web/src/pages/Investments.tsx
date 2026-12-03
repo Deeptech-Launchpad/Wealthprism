@@ -48,7 +48,7 @@ export function Investments() {
 
 const inp = { background: "#fff", color: "var(--ink)", borderColor: "var(--line)" } as const;
 function Field({ label, children }: { label: string; children: React.ReactNode }) { return <label className="field">{label}{children}</label>; }
-const EMPTY_DEPOSIT = { entity_id: "", kind: "fd", type_code: "fd_regular", bank: "", account_no: "", bucket: "liquidity", rate_pct: "", start_date: "", maturity_date: "", tenure_y: "", tenure_m: "", principal: "", payout_frequency: "at_maturity", installment_amount: "", tenure_months: "", payout_bank_account_id: "", tds_applicable: true };
+const EMPTY_DEPOSIT = { entity_id: "", kind: "fd", type_code: "fd_regular", bank: "", account_no: "", bucket: "liquidity", rate_pct: "", start_date: "", maturity_date: "", tenure_y: "", tenure_m: "", principal: "", payout_frequency: "monthly", installment_amount: "", tenure_months: "", payout_bank_account_id: "", tds_applicable: true };
 
 /** "Add asset" step 1 (roadmap item): fixed & recurring deposits only for now — manual entry, generates its own
  *  expected-receipts schedule on save. Bank-statement matching against those receipts is a later step. */
