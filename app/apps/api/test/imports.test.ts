@@ -82,8 +82,9 @@ describe("imports", () => {
     expect(bought[0].term_now).toBe("long");
 
     // INFY: 3 bought in Feb 2022, all 3 sold in Jul 2026 — a long-term gain and an emptied lot
+    // a fully sold holding is hidden from the holdings list (open-items fix: no zero-share rows); its lots and gains remain in the capital-gains report
     const infyHolding = after.find((x: any) => x.symbol === "INFY");
-    expect(Number(infyHolding.quantity)).toBe(0);
+    expect(infyHolding).toBeUndefined();
     const cg = await capitalGains();
     const infy = cg.lots.find((l: any) => l.instrument === "INFY");
     expect(infy).toBeTruthy();

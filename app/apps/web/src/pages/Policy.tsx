@@ -29,7 +29,7 @@ export function Policy() {
     <div className="tabs">{TABS.map((t) => <button key={t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{t}</button>)}</div>
     {!list.data ? <Status loading={list.loading} error={list.error} /> : <>
       {tab === "Policies" && <Policies key={tick} list={list.data} selectedId={selectedId} onSelect={setSel} onChange={bump} onDraft={(id, vid) => { setSel(id); setDraft(vid); setTab("Builder"); }} onOpen={open} />}
-      {tab === "Builder" && <Builder key={tick + (draft ?? "")} list={list.data} draftId={draft} setDraft={setDraft} onChange={bump} />}
+      {tab === "Builder" && <Builder key={draft ?? ""} list={list.data} draftId={draft} setDraft={setDraft} onChange={bump} />}
       {list.data.length === 0 && tab !== "Policies" && tab !== "Builder" && <Card title="No investment policy yet"><div className="small mute">An investment policy sets your target mix (for example 60% growth, 32% income, 8% liquidity), the allowed bands around it and the guardrails. This tab shows how your holdings compare with it, so it stays empty until a policy exists.</div><div className="row gap" style={{ marginTop: 10 }}><button className="btn btn-p" onClick={() => setTab("Policies")}>Create a policy</button></div></Card>}
       {tab === "Allocation & bands" && list.data.length > 0 && <Allocation key={tick} list={list.data} selectedId={selectedId} onSelect={setSel} />}
       {tab === "Risk & guardrails" && list.data.length > 0 && <Risk key={tick} list={list.data} selectedId={selectedId} onSelect={setSel} />}
@@ -86,7 +86,7 @@ function Policies({ list, selectedId, onSelect, onChange, onDraft, onOpen }: { l
 
 function NewPolicy({ onClose, onCreated }: { onClose: () => void; onCreated: (id: string, vid: string) => void }) {
   const ents = useApi<any[]>("/entities"); const goals = useApi<any[]>("/goals"); const responses = useApi<any[]>("/risk-questionnaire-responses");
-  const [f, setF] = useState<any>({ scope: "goal", name: "", start_from: "risk_profile", review_every_months: 6, entity_id: "", goal_id: "", model_portfolio_id: "moderate", questionnaire_response_id: "" }); const [err, setErr] = useState("");
+  const [f, setF] = useState<any>({ scope: "family", name: "", start_from: "risk_profile", review_every_months: 6, entity_id: "", goal_id: "", model_portfolio_id: "moderate", questionnaire_response_id: "" }); const [err, setErr] = useState("");
   const create = async () => { setErr(""); try { const body: any = { scope: f.scope, name: f.name || (f.scope === "family" ? "Family Investment Policy" : f.scope === "entity" ? ents.data?.find((e) => e.id === f.entity_id)?.name : goals.data?.find((g) => g.id === f.goal_id)?.name), start_from: f.start_from, review_every_months: Number(f.review_every_months) }; if (f.scope === "entity") body.entity_id = f.entity_id || ents.data?.[0]?.id; if (f.scope === "goal") body.goal_id = f.goal_id || goals.data?.[0]?.id; if (f.start_from === "model_portfolio") body.model_portfolio_id = f.model_portfolio_id; if (f.start_from === "risk_profile" && f.questionnaire_response_id) body.questionnaire_response_id = f.questionnaire_response_id; const p = await api<any>("/policies", { method: "POST", body: JSON.stringify(body) }); onCreated(p.id, p.draft_version_id); } catch (e: any) { setErr(e.message); } };
   return <div className="modal-bg" onClick={onClose}><div className="modal" onClick={(e) => e.stopPropagation()}><h3 style={{ margin: 0 }}>New policy — step 1 · scope & starting point</h3>
     {err && <div className="err">{err}</div>}
