@@ -231,13 +231,14 @@ export function evaluateCompliance(eff: PolicyClauses, snap: Snapshot, opts: { b
   }
   const perm = eff.permitted ?? {}; const total = snap.positions.reduce((s, p) => s + p.value, 0) || 1;
   if (Array.isArray(perm.prohibited) && perm.prohibited.length) {
-    const hits: string[] = [];
+    const hits: string[] = []; const stockHits: string[] = []; // stockHits: single-stock caps are advisory (warn only, never a breach)
     for (const rule of perm.prohibited as string[]) { const r = rule.toLowerCase();
-      const m = r.match(/single[_ ]stocks?[_ ]?(?:>|above|over)?\s*(\d+(?:\.\d+)?)/); if (m) { const cap = Number(m[1]); for (const p of snap.positions) if (p.instrumentType === "stock" && p.value / total * 100 > cap) hits.push(`${p.name ?? p.id} ${r2(p.value / total * 100)}% > ${cap}%`); continue; }
+      const m = r.match(/single[_ ]stocks?[_ ]?(?:>|above|over)?\s*(\d+(?:\.\d+)?)/); if (m) { const cap = Number(m[1]); for (const p of snap.positions) if (p.instrumentType === "stock" && p.value / total * 100 > cap) stockHits.push(`${p.name ?? p.id} ${r2(p.value / total * 100)}% > ${cap}% (warn only)`); continue; }
       if (r.includes("unrated")) { for (const p of snap.positions) if (p.allocClass === "debt" && ratingRank(p.rating) < 0 && !["gsec", "tbill", "fd", "rd", "ppf", "epf", "nps"].includes(String(p.instrumentType ?? ""))) hits.push(`${p.name ?? p.id} (unrated debt)`); continue; }
       for (const p of snap.positions) if (String(p.instrumentType ?? "").toLowerCase() === r || String(p.sector ?? "").toLowerCase() === r || (p.name ?? "").toLowerCase().includes(r)) hits.push(`${p.name ?? p.id} (${rule})`);
     }
-    checks.push({ kind: "permitted", key: "prohibited", target: "none held", actual: hits.length ? `${hits.length} held` : "none", status: hits.length ? "breach" : "in_band", detail: hits.join("; ") });
+    const held = hits.length + stockHits.length;
+    checks.push({ kind: "permitted", key: "prohibited", target: "none held", actual: held ? `${held} held` : "none", status: hits.length ? "breach" : stockHits.length ? "warning" : "in_band", detail: [...hits, ...stockHits].join("; ") });
   }
   if (Array.isArray(perm.instrument_types) && perm.instrument_types.length) {
     const allowed = new Set((perm.instrument_types as string[]).map((x) => x.toLowerCase())); const off = snap.positions.filter((p) => p.instrumentType && !PSEUDO_TYPES.has(String(p.instrumentType)) && !allowed.has(String(p.instrumentType).toLowerCase()));
