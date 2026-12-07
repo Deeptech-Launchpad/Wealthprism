@@ -1,4 +1,5 @@
 import { matchLumpSums } from "../lib/lumpsums.js";
+import { linkRentCredit } from "../lib/banking.js";
 import { reconcileHoldingReceipts } from "../lib/holdingreceipts.js";
 import { reconcileSavingsDeposits } from "../lib/savings.js";
 import type { FastifyInstance } from "fastify";
@@ -153,7 +154,7 @@ export async function reconcileRent(c: any, familyId: string) {
     const net = Number(r.expected_rent) - Number(r.expected_tds);
     const first = r.tenant.split(" ")[0];
     const hit = (await c.query(`select id, amount, txn_date from bank_txns where family_id=$1 and link_type in ('none','rent') and link_id is null and amount > 0 and narration ilike $2 and abs(amount - $3) <= greatest(1, $3 * 0.01) and txn_date between $4::date - 15 and $4::date + 45 order by txn_date limit 1`, [familyId, `%${first}%`, net, r.due_date])).rows[0];
-    if (hit) { await c.query("update rent_schedule set received_amount=$2, received_on=$3, bank_txn_id=$4, status='received' where id=$1", [r.id, Number(r.expected_rent), hit.txn_date, hit.id]); await c.query("update bank_txns set link_type='rent', link_id=$2 where id=$1", [hit.id, r.id]); await c.query("update tasks set status='done', done_at=now(), verification='verified' where family_id=$1 and status='open' and source_type='rent_schedule' and source_id=$2", [familyId, r.id]); matched++; }
+    if (hit) { await c.query("update rent_schedule set received_amount=$2, received_on=$3, bank_txn_id=$4, status='received' where id=$1", [r.id, Number(r.expected_rent), hit.txn_date, hit.id]); await linkRentCredit(c, hit.id, r.id); await c.query("update tasks set status='done', done_at=now(), verification='verified' where family_id=$1 and status='open' and source_type='rent_schedule' and source_id=$2", [familyId, r.id]); matched++; }
   }
   return matched;
 }

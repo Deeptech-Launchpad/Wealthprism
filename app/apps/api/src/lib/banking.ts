@@ -6,6 +6,22 @@ export class BankingError extends Error { constructor(public status: number, mes
 export const today = () => new Date().toISOString().slice(0, 10);
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
+const SYSTEM_CATEGORY = (name: string) => `(select id from categories where name='${name}' and family_id is null limit 1)`;
+
+/** Link a bank credit to the rent it paid. The importer's fallback category ("Other income") becomes "Rental income"; any other category already chosen is kept. */
+export async function linkRentCredit(c: pg.PoolClient, txnId: string, scheduleId: string) {
+  await c.query(`update bank_txns set link_type='rent', link_id=$2,
+    category_id = case when amount > 0 and (category_id is null or category_id = ${SYSTEM_CATEGORY("Other income")}) then coalesce(${SYSTEM_CATEGORY("Rental income")}, category_id) else category_id end
+    where id=$1`, [txnId, scheduleId]);
+}
+
+/** Release the credit(s) linked to a rent row. "Rental income" goes back to "Other income" unless the narration itself says rent, which is how the importer would categorise it anyway. */
+export async function unlinkRentCredit(c: pg.PoolClient, familyId: string, scheduleId: string) {
+  await c.query(`update bank_txns set link_type='none', link_id=null,
+    category_id = case when category_id = ${SYSTEM_CATEGORY("Rental income")} and narration !~* 'rent' then ${SYSTEM_CATEGORY("Other income")} else category_id end
+    where family_id=$1 and link_type='rent' and link_id=$2`, [familyId, scheduleId]);
+}
+
 /** A rule pattern from a narration: drop dates, references and amounts, keep the two or three longest words that name the counterparty. */
 export function patternFromNarration(narration: string): string {
   const cleaned = narration.toUpperCase().replace(/\b\d[\d\/\-:.,]*\b/g, " ").replace(/\b(UPI|NEFT|IMPS|RTGS|ACH|NACH|ECS|POS|ATM|TXN|REF|TO|FROM|PAY|PAYMENT|DEBIT|CREDIT|D-|C-|PVT|LTD|LIMITED|INDIA|THE|AND|OF|BY|VIA|MOB|BIL|BILLDESK)\b/g, " ");

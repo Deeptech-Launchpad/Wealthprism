@@ -110,6 +110,25 @@ describe("tenants, leases and the rent ledger", () => {
     const t = (await get("/tasks?status=done")).body.find((x: any) => x.source_id === sep.id);
     expect(t.verification).toBe("verified");
   });
+  it("categorises a linked credit as Rental income, keeps a hand-picked category, and reverses on undo", async () => {
+    const sep = (await get("/rent-schedule?month=2026-09")).body.find((r: any) => r.tenant === "Bloom Pharmacy");
+    const acct = (await get("/bank-accounts")).body[0].id;
+    const reset = () => withFamily(FAMILY, async (c) => c.query("update rent_schedule set status='due', received_amount=0, received_on=null, bank_txn_id=null where id=$1", [sep.id]));
+    const credit = (hash: string, category: string) => withFamily(FAMILY, async (c) => (await c.query("insert into bank_txns (family_id, bank_account_id, txn_date, narration, amount, hash, source, category_id) values ($1,$2,'2026-09-04','NEFT BLOOM PHARMACY',1782,$3,'csv',(select id from categories where name=$4 and family_id is null)) returning id", [FAMILY, acct, hash, category])).rows[0].id);
+    const categoryOf = (id: string) => withFamily(FAMILY, async (c) => (await c.query("select k.name from bank_txns t join categories k on k.id=t.category_id where t.id=$1", [id])).rows[0].name);
+
+    await reset();
+    const plain = await credit("test-bloom-plain", "Other income");
+    expect((await send("POST", `/rent-schedule/${sep.id}/receive`, { bank_txn_id: plain })).code).toBe(200);
+    expect(await categoryOf(plain)).toBe("Rental income");
+    expect((await send("POST", `/rent-schedule/${sep.id}/revert`)).code).toBe(200);
+    expect(await categoryOf(plain)).toBe("Other income");
+
+    const picked = await credit("test-bloom-picked", "Salary / fees");
+    await send("POST", `/rent-schedule/${sep.id}/receive`, { bank_txn_id: picked });
+    expect(await categoryOf(picked)).toBe("Salary / fees");
+    await reset();
+  });
   it("re-prices future rows when the lease changes and stops the schedule when it ends", async () => {
     const upd = await send("PATCH", `/leases/${leaseId}`, { rent: 3300, effective_from: "2027-01-01" });
     expect(upd.code).toBe(200); expect(upd.body.rent).toBe("3300.00"); expect(upd.body.regenerated).toBe(33);
