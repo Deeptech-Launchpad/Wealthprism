@@ -118,14 +118,14 @@ describe("compliance (FO-144)", () => {
     expect(by["asset_class:gold"].status).toBe("warning"); expect(by["asset_class:debt"].status).toBe("breach"); expect(by["asset_class:cash"].status).toBe("in_band");
     expect(by["max_drawdown"].status).toBe("warning"); expect(by["volatility_1y"].status).toBe("in_band");
     expect(by["liquidity_coverage"].status).toBe("in_band"); expect(by["max_single_issuer"].status).toBe("in_band"); expect(by["max_single_issuer"].detail).toBe("HDFC Bank");
-    expect(by["prohibited"].status).toBe("breach"); expect(by["prohibited"].detail).toMatch(/HDFC Bank 8.1% > 5%/); // single stocks > 5% clause
+    expect(by["prohibited"].status).toBe("warning"); expect(by["prohibited"].detail).toMatch(/HDFC Bank 8.1% > 5% \(warn only\)/); // single stocks > 5% clause: warn only, never a breach
     expect(by["min_rating"].status).toBe("in_band"); expect(by["growth_vs_glide"].status).toBe("breach"); expect(by["growth_vs_glide"].target).toBe("45% (2026)");
-    expect(c.overall).toBe("breach"); expect(c.breaches).toBe(4); expect(c.warnings).toBe(2);
+    expect(c.overall).toBe("breach"); expect(c.breaches).toBe(3); expect(c.warnings).toBe(3);
   });
   it("interpolates the glide path and marks metrics without history n/a", () => {
     const c = evaluateCompliance(eff, { ...snap, year: 2033, metrics: {}, allocation: { asset_class: { equity: 36, debt: 50, gold: 5, cash: 9 } } });
     const g = c.checks.find((x) => x.kind === "glide_path")!; expect(g.target).toBe("36% (2033)"); expect(g.status).toBe("in_band");
-    expect(c.checks.find((x) => x.key === "max_drawdown")!.status).toBe("n/a"); expect(c.overall).toBe("breach"); // the single-stock clause still bites
+    expect(c.checks.find((x) => x.key === "max_drawdown")!.status).toBe("n/a"); expect(c.overall).toBe("warning"); // the single-stock clause now warns only
   });
   it("refuses a prohibited or band-worsening intent and cites the clause", () => {
     expect(checkIntent(eff, snap, { instrumentType: "crypto", name: "BTC", amount: 1000, direction: "buy" })).toMatchObject({ pass: false, clause: "permitted.prohibited" });
