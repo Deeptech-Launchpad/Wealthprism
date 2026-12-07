@@ -169,6 +169,8 @@ export function seriesMetrics(returns: number[], opts: { periodsPerYear?: number
 export interface Position { id: string; name?: string; value: number; allocClass: AllocClass; instrumentType?: string | null; issuer?: string | null; manager?: string | null; sector?: string | null; rating?: string | null; liquidityClass?: string | null; currency?: string | null; modifiedDuration?: number | null; marketCapBand?: string | null }
 export interface ConcentrationMetrics { total: number; concentration_top5: number | null; issuer_max: number | null; issuer_top: string | null; manager_max: number | null; manager_top: string | null; sector_max: number | null; sector_top: string | null; illiquid_max: number; unrated_debt_max: number; fx_exposure_max: number; duration_max: number | null; single_stock_max: number; single_stock_top: string | null }
 const PSEUDO_TYPES = new Set(["cash", "private", "property", "deposit"]); // not instruments: never judged by the permitted-types clause
+// sovereign paper and deposits carry no credit rating by nature; "deposit" is how the snapshot types bank FDs, RDs and government savings accounts
+const UNRATED_EXEMPT = new Set(["gsec", "tbill", "fd", "rd", "ppf", "epf", "nps", "deposit"]);
 const ILLIQUID = new Set(["quarterly", "locked", "annual"]);
 export const isIlliquid = (p: Position) => ILLIQUID.has(String(p.liquidityClass ?? "").toLowerCase()) || ["pms", "aif"].includes(String(p.instrumentType ?? "").toLowerCase()) || p.allocClass === "alternatives" || p.allocClass === "real_estate";
 export function concentration(positions: Position[]): ConcentrationMetrics {
@@ -179,7 +181,7 @@ export function concentration(positions: Position[]): ConcentrationMetrics {
   const small = positions.length < 3; // issuer / manager / sector shares are undefined for a one- or two-position sleeve
   const issuer = maxBy((p) => p.issuer ?? (p.instrumentType === "stock" ? p.name : null)), manager = maxBy((p) => p.manager), sector = maxBy((p) => p.sector);
   const debt = positions.filter((p) => p.allocClass === "debt"); const debtV = debt.reduce((s, p) => s + p.value, 0);
-  const unrated = debt.filter((p) => ratingRank(p.rating) < 0 && !["gsec", "tbill", "fd", "rd", "ppf", "epf", "nps"].includes(String(p.instrumentType ?? ""))).reduce((s, p) => s + p.value, 0);
+  const unrated = debt.filter((p) => ratingRank(p.rating) < 0 && !UNRATED_EXEMPT.has(String(p.instrumentType ?? ""))).reduce((s, p) => s + p.value, 0);
   const durW = debt.filter((p) => p.modifiedDuration != null); const dur = durW.length ? r2(durW.reduce((s, p) => s + p.value * Number(p.modifiedDuration), 0) / durW.reduce((s, p) => s + p.value, 0)) : null;
   const stock = maxBy((p) => (p.instrumentType === "stock" ? p.name ?? p.id : null));
   return { total: r2(total), concentration_top5: positions.length > 5 ? share(top5) : null, // undefined for a book of five positions or fewer
@@ -234,7 +236,7 @@ export function evaluateCompliance(eff: PolicyClauses, snap: Snapshot, opts: { b
     const hits: string[] = []; const stockHits: string[] = []; // stockHits: single-stock caps are advisory (warn only, never a breach)
     for (const rule of perm.prohibited as string[]) { const r = rule.toLowerCase();
       const m = r.match(/single[_ ]stocks?[_ ]?(?:>|above|over)?\s*(\d+(?:\.\d+)?)/); if (m) { const cap = Number(m[1]); for (const p of snap.positions) if (p.instrumentType === "stock" && p.value / total * 100 > cap) stockHits.push(`${p.name ?? p.id} ${r2(p.value / total * 100)}% > ${cap}% (warn only)`); continue; }
-      if (r.includes("unrated")) { for (const p of snap.positions) if (p.allocClass === "debt" && ratingRank(p.rating) < 0 && !["gsec", "tbill", "fd", "rd", "ppf", "epf", "nps"].includes(String(p.instrumentType ?? ""))) hits.push(`${p.name ?? p.id} (unrated debt)`); continue; }
+      if (r.includes("unrated")) { for (const p of snap.positions) if (p.allocClass === "debt" && ratingRank(p.rating) < 0 && !UNRATED_EXEMPT.has(String(p.instrumentType ?? ""))) hits.push(`${p.name ?? p.id} (unrated debt)`); continue; }
       for (const p of snap.positions) if (String(p.instrumentType ?? "").toLowerCase() === r || String(p.sector ?? "").toLowerCase() === r || (p.name ?? "").toLowerCase().includes(r)) hits.push(`${p.name ?? p.id} (${rule})`);
     }
     const held = hits.length + stockHits.length;
