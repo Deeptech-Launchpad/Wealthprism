@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { buildApp } from "../src/server.js";
 import { withFamily } from "../src/lib/db.js";
-import { yearEndClose } from "../src/lib/gl.js";
+import { autopost, yearEndClose } from "../src/lib/gl.js";
 
 // Posted journals are immutable (db/007), so this suite is delta-based: every assertion compares against state it created
 // or against seeded events that post idempotently, and teardown removes only rows that can legally be removed.
@@ -75,6 +75,23 @@ describe("opening balances and auto-posting (FO-110, FO-113)", () => {
     // the Kovai NEFT credit is the receipt of that rent, not a second income event
     expect((await journalsFor(HUF, "bank_txn")).some((j: any) => /KOVAI/.test(j.narration))).toBe(false);
     const again = await send("POST", "/gl/unposted", { entity_id: HUF }); expect(again.body.posted).toBe(0); expect(again.body.queued).toBe(0);
+  });
+  it("posts a sale that carried brokerage: balanced, with the gain net of charges as in the capital gains report (rolled back)", async () => {
+    let lines: any[] = [], queued = 0;
+    await withFamily(FAMILY, async (c) => {
+      const inst = (await c.query("select i.id from instruments i join holdings h on h.instrument_id=i.id where h.entity_id=$1 and i.type in ('stock','mf','etf') limit 1", [HUF])).rows[0].id;
+      const txn = (await c.query("insert into investment_txns (family_id, entity_id, instrument_id, type, txn_date, quantity, price, amount, charges, source, hash) values ($1,$2,$3,'sell','2026-09-08',5,1028,5140,6.10,'manual','gltest-sale-charges') returning id", [FAMILY, HUF, inst])).rows[0].id;
+      // what the importer records: proceeds net of the sale's charges
+      await c.query("insert into realized_gains (family_id, entity_id, instrument_id, sell_txn_id, fy, buy_date, sell_date, quantity, cost, proceeds, gain, term, asset_class) values ($1,$2,$3,$4,$5,'2024-01-09','2026-09-08',5,5006,5133.90,127.90,'long','equity')", [FAMILY, HUF, inst, txn, FY]);
+      queued = (await autopost(c, FAMILY, { entityId: HUF })).queued;
+      lines = (await c.query("select a.code, l.debit, l.credit from gl_journals j join gl_lines l on l.journal_id=j.id join gl_accounts a on a.id=l.account_id where j.source_type='investment_txn' and j.source_id=$1", [txn])).rows;
+      throw new Error("rollback");
+    }).catch((e) => { if (e.message !== "rollback") throw e; });
+    expect(queued).toBe(0);
+    const total = (side: "debit" | "credit") => lines.reduce((s, l) => s + Number(l[side]), 0);
+    expect(total("debit")).toBeCloseTo(total("credit"), 2);
+    expect(Number(lines.find((l) => l.code === "1110").debit)).toBeCloseTo(5133.9, 2);
+    expect(Number(lines.find((l) => l.code === "4410").credit)).toBeCloseTo(127.9, 2);
   });
   it("an event without a rule waits in the unposted queue until a family override is added, then posts on the next run", async () => {
     await withFamily(FAMILY, async (c) => {
