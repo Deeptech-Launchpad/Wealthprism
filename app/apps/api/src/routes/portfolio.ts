@@ -13,7 +13,7 @@ const HOLDINGS_SQL = `
   select h.id, h.entity_id, e.name as entity_name, h.bucket, h.quantity, h.avg_cost, h.core_satellite,
          i.id as instrument_id, i.name as instrument, i.type, i.symbol, i.isin, i.asset_class, i.meta->>'maturity_date' as maturity_date, i.meta->>'commitment' as commitment, case when i.type = 'aif' then (select coalesce(sum(t.amount),0) from investment_txns t where t.family_id = h.family_id and t.entity_id = h.entity_id and t.instrument_id = h.instrument_id and t.account_id is not distinct from h.account_id and t.type = 'buy') end as called,
          p.close as price, p.price_date, p.source as price_source,
-         round(h.quantity * h.avg_cost, 2) as cost,
+         round(h.quantity * h.avg_cost, 2) as cost, (p.close is null) as no_price,
          round(h.quantity * coalesce(p.close, accrued_unit_price(h.id, h.avg_cost)), 2) as value
   from holdings h
   join entities e on e.id = h.entity_id
