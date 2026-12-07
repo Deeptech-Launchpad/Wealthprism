@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { buildApp } from "../src/server.js";
 import { withFamily } from "../src/lib/db.js";
-import { autopost, yearEndClose } from "../src/lib/gl.js";
+import { autopost, generateOpening, yearEndClose } from "../src/lib/gl.js";
 
 // Posted journals are immutable (db/007), so this suite is delta-based: every assertion compares against state it created
 // or against seeded events that post idempotently, and teardown removes only rows that can legally be removed.
@@ -48,7 +48,7 @@ describe("opening balances and auto-posting (FO-110, FO-113)", () => {
     const pv = (await get(`/gl/opening-balances/preview?entity_id=${HUF}&as_of=2026-04-01`)).body;
     expect(pv.debit).toBeCloseTo(pv.credit, 2);
     const expected = await withFamily(FAMILY, async (c) => ({
-      holdings: Number((await c.query("select sum(coalesce((select sum(remaining_qty*unit_cost+charges) from lots l where l.holding_id=h.id and remaining_qty > 0 and l.buy_date < '2026-04-01'), case when not exists (select 1 from lots l where l.holding_id=h.id) then h.quantity*h.avg_cost else 0 end)) v from holdings h where h.entity_id=$1 and h.quantity > 0", [HUF])).rows[0].v),
+      holdings: Number((await c.query("select coalesce((select sum(coalesce((select sum(remaining_qty*unit_cost + case when quantity > 0 then charges*remaining_qty/quantity else 0 end) from lots l where l.holding_id=h.id and remaining_qty > 0 and l.buy_date < '2026-04-01'), case when not exists (select 1 from lots l where l.holding_id=h.id) then h.quantity*h.avg_cost else 0 end)) from holdings h where h.entity_id=$1 and h.quantity > 0), 0) + coalesce((select sum(g.cost) from realized_gains g where g.entity_id=$1 and g.buy_date < '2026-04-01' and g.sell_date >= '2026-04-01' and exists (select 1 from holdings h where h.entity_id=g.entity_id and h.instrument_id=g.instrument_id)), 0) v", [HUF])).rows[0].v),
       bank: Number((await c.query("select sum(b.balance - coalesce((select sum(amount) from bank_txns t where t.bank_account_id=b.id and t.txn_date >= '2026-04-01'),0)) v from bank_accounts b where b.entity_id=$1 and b.deleted_at is null and b.type <> 'card'", [HUF])).rows[0].v),
       deposits: Number((await c.query("select coalesce(sum(l.deposit),0) v from leases l join properties p on p.id=l.property_id join property_owners o on o.property_id=p.id where o.entity_id=$1 and l.status='active' and l.start_date < '2026-04-01'", [HUF])).rows[0].v),
     }));
@@ -62,6 +62,17 @@ describe("opening balances and auto-posting (FO-110, FO-113)", () => {
     const tb = (await get(`/gl/reports/trial-balance?entity_id=${HUF}&fy=${FY}&as_of=2026-04-01`)).body;
     expect(tb.reduce((s: number, r: any) => s + r.debit, 0)).toBeCloseTo(tb.reduce((s: number, r: any) => s + r.credit, 0), 2);
     expect(tb.find((r: any) => r.code === "1110").closing).toBeCloseTo(expected.bank, 1);
+  });
+  it("includes in the opening what was held on the start date and sold later, but not what was bought after it (rolled back)", async () => {
+    let lines: any[] = [];
+    await withFamily(FAMILY, async (c) => {
+      const inst = (await c.query("select i.id, i.name from instruments i where i.type='stock' and not exists (select 1 from holdings h where h.entity_id=$1 and h.instrument_id=i.id) and not exists (select 1 from realized_gains g where g.entity_id=$1 and g.instrument_id=i.id) limit 1", [HUF])).rows[0];
+      const sold = (buy: string, cost: number) => c.query("insert into realized_gains (family_id, entity_id, instrument_id, fy, buy_date, sell_date, quantity, cost, proceeds, gain, term, asset_class) values ($1,$2,$3,$4,$5,'2026-07-04',3,$6,$6,0,'long','equity')", [FAMILY, HUF, inst.id, FY, buy, cost]);
+      await sold("2022-02-01", 5100); await sold("2026-05-01", 900);
+      lines = (await generateOpening(c, FAMILY, HUF, "2026-04-01")).filter((l) => l.label === inst.name);
+      throw new Error("rollback");
+    }).catch((e) => { if (e.message !== "rollback") throw e; });
+    expect(lines.map((l) => [l.account_code, l.debit])).toEqual([["1210", 5100]]);
   });
   it("auto-posts seeded events by rule: rent accrual with GST, receipt net of TDS clears the receivable, the Axis loss, property tax; a re-run posts nothing", async () => {
     const run = await send("POST", "/gl/unposted", { entity_id: HUF }); expect(run.code).toBe(202); expect(run.body.queued).toBe(0);
