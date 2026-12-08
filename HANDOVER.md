@@ -177,13 +177,13 @@ The migrator is idempotent — it skips what `schema_migrations` already records
 **Back up.** The script runs *inside* the backup container (the host has no `pg_dump`):
 
 ```bash
-docker compose exec backup /backup.sh
+docker compose exec backup sh /backup.sh
 ```
 
 Nightly automatically; `pg_dump` plus the MinIO document store, offsite via rclone if `RCLONE_REMOTE`
 is set, retention `BACKUP_RETAIN_DAYS` (default 35).
 
-**Restore.** `./scripts/restore.sh /backups/<stamp>` — stops api and worker, `pg_restore --clean`,
+**Restore.** `sh scripts/restore.sh /backups/<stamp>` — stops api and worker, `pg_restore --clean`,
 untars documents into MinIO, restarts.
 
 **Rotate the secrets** in `deploy/.env` — at handover, when someone with access leaves, or on a

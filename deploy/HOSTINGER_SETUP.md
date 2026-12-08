@@ -52,7 +52,7 @@ Hostinger's VPS snapshot/backup add-on is a second, coarse layer; keep it on.
 - Redis persistence is AOF; queue state survives restarts.
 
 ## 7. Porting to another host
-1. `docker compose down` on the old host after a final `docker compose exec backup /backup.sh`.
+1. `docker compose down` on the old host after a final `docker compose exec backup sh /backup.sh`.
 2. On the new host: clone repo, copy `.env`, `docker compose up -d postgres minio`, run `scripts/restore.sh` with the backup directory, then `docker compose up -d`.
 3. Switch DNS. Caddy re-issues certificates automatically.
 Nothing in the stack is Hostinger-specific.
