@@ -25,10 +25,13 @@ export async function verifyMfa(mfaToken: string, code: string): Promise<Session
   const s = await r.json(); session.set(s); if (s.families[0]) session.setFamily(s.families[0].id); return s;
 }
 /** Accept an invite: sets the password, then logs in (the accept endpoint itself returns no session). */
-export async function acceptInvite(email: string, token: string, password: string): Promise<Session> {
-  const r = await fetch(`${API_URL}/auth/invite/accept`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, token, password }) });
+export async function acceptInvite(email: string, token: string, password: string, viewer = false): Promise<Session> {
+  const r = await fetch(`${API_URL}/${viewer ? "external-access" : "auth/invite"}/accept`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, token, password }) });
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).title ?? "Invitation not found, used or expired");
-  return login(email, password);
+  const { family_id } = await r.json();
+  const s = await login(email, password);
+  if (family_id && !(s as any).mfa_required) session.setFamily(family_id);   // open the family that sent the invitation
+  return s;
 }
 /** Always resolves (even for an unknown e-mail, by design — the server never reveals whether the account exists). */
 export async function forgotPassword(email: string): Promise<void> {

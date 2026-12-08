@@ -7,6 +7,7 @@ import bcrypt from "bcryptjs";
 import { encryptSecret } from "@fo/connectors";
 import { requireFamily, requireRole, requireAuth, familiesFor } from "../lib/auth.js";
 import { withFamily, pool } from "../lib/db.js";
+import { setInvitedPassword, inviteRateLimit, EXISTING_ACCOUNT } from "../lib/invites.js";
 import { deliver } from "../lib/delivery.js";
 
 const KEY = () => process.env.FIELD_ENCRYPTION_KEY ?? "dev-only-field-key";
@@ -23,10 +24,10 @@ export async function accountRoutes(app: FastifyInstance) {
     return void reply.code(201).send({ ...f, role: "owner", families: await familiesFor(req.user!.id) });
   });
   /** Public: an invited member sets a password with the token from the invitation e-mail. */
-  app.post("/auth/invite/accept", async (req, reply) => {
+  app.post("/auth/invite/accept", inviteRateLimit(), async (req, reply) => {
     const b = z.object({ email: z.string().email(), token: z.string().min(10), password: z.string().min(10).max(200) }).parse(req.body); const hash = createHash("sha256").update(b.token).digest("hex");
     const m = (await pool.query("select id, user_id, family_id from member_invite_lookup($1,$2)", [b.email.toLowerCase(), hash])).rows[0]; if (!m) return void reply.code(403).send({ title: "Invitation not found, used or expired", status: 403 });
-    await pool.query("update users set password_hash=$2 where id=$1", [m.user_id, await bcrypt.hash(b.password, 10)]);
+    if (!(await setInvitedPassword(m.user_id, b.password))) return void reply.code(401).send({ title: EXISTING_ACCOUNT, status: 401 });
     await withFamily(m.family_id, (c) => c.query("update family_members set accepted_at=now(), invite_token_hash=null where id=$1", [m.id]));
     return { ok: true, family_id: m.family_id };
   });
