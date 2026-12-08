@@ -109,7 +109,8 @@ export function extractPdfText(pdf: Buffer, password = ""): string {
     if (lenRef) { const lm = bin.match(new RegExp(`(?:^|[^0-9])${lenRef[1]}\\s+${lenRef[2]}\\s+obj\\s*(\\d+)`)); len = lm ? Number(lm[1]) : null; }
     let end = len != null ? start + len : bin.indexOf("endstream", start); if (len == null || bin.slice(end, end + 12).indexOf("endstream") < 0) end = bin.indexOf("endstream", start); if (end < 0) continue;
     if (/\/Type\s*\/(XRef|ObjStm|XObject|Font|FontDescriptor|Metadata|EmbeddedFile)/.test(dict) && !/\/Subtype\s*\/Form/.test(dict)) { re.lastIndex = end; continue; }
-    let raw = pdf.subarray(start, end); while (raw.length && (raw[raw.length - 1] === 0x0a || raw[raw.length - 1] === 0x0d)) raw = raw.subarray(0, raw.length - 1);
+    // only trim the newline before "endstream" when the dictionary's length could not be used: compressed data may itself end in 0x0A / 0x0D
+    let raw = pdf.subarray(start, end); if (len == null || end !== start + len) while (raw.length && (raw[raw.length - 1] === 0x0a || raw[raw.length - 1] === 0x0d)) raw = raw.subarray(0, raw.length - 1);
     if (enc) { try { raw = decryptStream(enc, Number(m[1]), Number(m[2]), raw); } catch { re.lastIndex = end; continue; } }
     const data = decodeStream(dict, raw); re.lastIndex = end; if (!data) continue;
     const head = data.subarray(0, 4096).toString("latin1"); if (!/\bBT\b/.test(head) && !/\bTj\b|\bTJ\b/.test(data.toString("latin1"))) continue;
