@@ -39,6 +39,10 @@ export async function requireAuth(req: FastifyRequest, reply: FastifyReply) {
   try { payload = jwt.verify(token, config.jwtSecret); } catch { return reply.code(401).send({ title: "Invalid token", status: 401 }); }
   req.user = { id: payload.sub, email: payload.email, name: payload.name }; (req as any).internal = !!payload.rpt;
 }
+// outside viewers: what any invitation needs (the entity list, their own notifications, reference lists)…
+const VIEWER_ALWAYS = new Set(["entities", "families", "notifications", "notification-preferences", "devices", "auth", "files", "asset-types", "deposit-types", "savings-schemes", "deposit-exception-categories"]);
+// …and the module for routes the API-key scope table does not list
+const VIEWER_AREAS: Record<string, string> = { assets: "investments", "capital-calls": "investments", deposits: "investments", "deposit-receipts": "investments", "holding-receipts": "investments", "lump-sums": "investments", "savings-accounts": "investments", "savings-entries": "investments", tds: "books", "risk-questionnaire-responses": "policy" };
 /** preHandler: requires Bearer token and X-Family-Id; loads the membership (role + entity scope). */
 export async function requireFamily(req: FastifyRequest, reply: FastifyReply) {
   await requireAuth(req, reply);
@@ -60,7 +64,9 @@ export async function requireFamily(req: FastifyRequest, reply: FastifyReply) {
       if (new Date(x.expires_on) < new Date(new Date().toDateString())) return reply.code(403).send({ title: `External access expired on ${String(x.expires_on).slice(0, 10)}`, status: 403 });
       req.family.external = { ...x.scope, expires_on: x.expires_on, label: x.label };
       const { moduleOf } = await import("./opendata.js"); const mod = moduleOf(req.url); const mods: string[] = x.scope?.modules ?? [];
-      if (!(req as any).internal && mods.length && mod && !["family", "notifications", "dashboard"].includes(mod) && !mods.includes(mod)) return reply.code(403).send({ title: `Your access does not include ${mod.replace(/_/g, " ")}`, status: 403 });
+      const seg = req.url.replace(/^\/api\/v1\/?/, "").split(/[/?]/)[0]; const area = mod ?? VIEWER_AREAS[seg] ?? null;
+      // closed unless granted: a route nobody has listed is refused, and the family-wide dashboard is never part of an invitation
+      if (!(req as any).internal && !VIEWER_ALWAYS.has(seg) && (seg === "dashboard" || (mods.length && !(area && mods.includes(area))))) return reply.code(403).send({ title: `Your access does not include ${(area ?? seg).replace(/[_-]/g, " ")}`, status: 403 });
     }
   }
 }

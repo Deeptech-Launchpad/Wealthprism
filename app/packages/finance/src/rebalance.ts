@@ -132,7 +132,7 @@ interface Candidate { h: RbHolding; l: RbLot; qty: number; earliest: string; dea
 function candidates(ctx: Ctx, classes: AllocClass[], latest: string | null, entityId?: string | null): Candidate[] {
   const out: Candidate[] = []; const { c, snap } = ctx;
   for (const h of snap.holdings) {
-    if (!classes.includes(h.allocClass) || (entityId && h.entityId !== entityId) || h.allocClass === "cash") continue;
+    if (!classes.includes(h.allocClass) || (entityId && h.entityId !== entityId) || h.allocClass === "cash" || h.instrumentType === "deposit") continue;   // a deposit is never sold by an order
     for (const l of h.lots) {
       const qty = remainingQty(ctx, l); if (qty <= 0) continue;
       const notes: string[] = []; let earliest = snap.asOf; let exitLoadPct = 0;

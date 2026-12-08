@@ -8618,9 +8618,10 @@ paths:
     post:
       tags: [Reports]
       summary: The invited viewer sets a password with the one-time invitation token (no auth)
+      description: A new account sets this password. An account already in use keeps its password, which must be given here.
       security: []
       requestBody: {required: true, content: {application/json: {schema: {type: object, required: [email, token, password], properties: {email: {type: string, format: email}, token: {type: string}, password: {type: string, minLength: 10}}}}}}
-      responses: {'200': {description: Accepted}, '403': {description: Invitation not found, used or expired}}
+      responses: {'200': {description: Accepted}, '401': {description: Existing account - wrong current password}, '403': {description: Invitation not found, used or expired}}
   /folders/{id}:
     parameters: [{name: id, in: path, required: true, schema: {type: string}}]
     delete:
@@ -8981,8 +8982,9 @@ paths:
       tags: [Auth]
       security: []
       summary: Accept an invitation with the e-mailed token and set a password (single use, 14 days)
+      description: A new account sets this password. An account already in use keeps its password, which must be given here.
       requestBody: {required: true, content: {application/json: {schema: {type: object, required: [email, token, password], properties: {email: {type: string, format: email}, token: {type: string}, password: {type: string, minLength: 10}}}}}}
-      responses: {'200': {description: OK, content: {application/json: {schema: {type: object, properties: {ok: {type: boolean}, family_id: {type: string}}}}}}, '403': {description: Invitation not found, used or expired}}
+      responses: {'200': {description: OK, content: {application/json: {schema: {type: object, properties: {ok: {type: boolean}, family_id: {type: string}}}}}}, '401': {description: Existing account - wrong current password}, '403': {description: Invitation not found, used or expired}}
   /members/{userId}:
     parameters: [{name: userId, in: path, required: true, schema: {type: string}}]
     patch:

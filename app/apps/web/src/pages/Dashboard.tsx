@@ -1,3 +1,4 @@
+import { Navigate } from "react-router-dom";
 import { useApi } from "../lib/useApi";
 import { inr } from "../lib/api";
 import { Card, Pill, Status, fmtDate } from "../components";
@@ -5,6 +6,8 @@ import { Performance } from "./Performance";
 const BC: Record<string, string> = { liquidity: "var(--blue)", income: "var(--teal)", growth: "var(--violet)" };
 export function Dashboard() {
   const { data, error, loading } = useApi<any>("/dashboard");
+  // an outside viewer has no dashboard: send them to the reports they were invited for
+  if (error && /does not include dashboard/.test(String(error))) return <Navigate to="/reports" replace />;
   if (loading || error) return <Status loading={loading} error={error} />;
   const d = data!;
   return (<>
