@@ -52,6 +52,9 @@ describe("what an outside viewer can open", () => {
     expect((await get(`/reports/jobs/${outside.json().id}`)).statusCode).toBe(404);
     expect((await get(`/reports/jobs/${mine.json().id}`)).statusCode).toBe(200);
     expect((await get("/report-schedules")).json()).toEqual([]);
+    for (const url of ["/dashboard", "/members", "/deposits", "/savings-accounts", "/holding-receipts", "/lump-sums", "/risk-questionnaire-responses", "/holdings", "/bank-accounts"]) expect([url, (await get(url)).statusCode]).toEqual([url, 403]);
+    expect((await get("/entities")).statusCode).toBe(200);
+    expect((await post("/reports/net_worth/run", { format: "html" }, h)).statusCode).toBe(202);   // the report still reads what it needs
   });
 });
 
