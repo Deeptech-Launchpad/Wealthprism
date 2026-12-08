@@ -42,12 +42,15 @@ import { registerStubs } from "./lib/stubs.js";
 import { createMcp, injectApiCall } from "./lib/mcp.js";
 import { existsSync } from "node:fs";
 import { pool, txContext } from "./lib/db.js";
+import { isInternalCall } from "./lib/internal.js";
 
 export function buildApp() {
-  const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? "info" }, routerOptions: { maxParamLength: 2048 } });   // signed file tokens travel in the path
+  // trustProxy: in production nginx and Caddy sit in front, on this host or its private network. Taking the visitor's address from their
+  // X-Forwarded-For keeps one visitor's request limit (and the address recorded on approvals) from being shared by everyone.
+  const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? "info" }, trustProxy: "loopback, uniquelocal", routerOptions: { maxParamLength: 2048 } });   // signed file tokens travel in the path
   app.register(cors, { origin: config.corsOrigin === "*" ? true : config.corsOrigin.split(","), allowedHeaders: ["Authorization", "Content-Type", "X-Family-Id"] });
   app.register(helmet, { contentSecurityPolicy: false });
-  app.register(rateLimit, { max: Number(process.env.RATE_LIMIT_MAX ?? 300), timeWindow: "1 minute", allowList: (req) => req.url === "/healthz" || req.url === "/readyz" });
+  app.register(rateLimit, { max: Number(process.env.RATE_LIMIT_MAX ?? 300), timeWindow: "1 minute", allowList: (req) => req.url === "/healthz" || req.url === "/readyz" || isInternalCall(req.headers) });
   app.register(multipart, { limits: { fileSize: 25 * 1024 * 1024, files: 1 } });
   // a response never leaves before the family transactions opened while handling the request have committed
   app.addHook("onRequest", (_req, reply, done) => {
@@ -72,7 +75,7 @@ export function buildApp() {
    *  per POST, synchronous response, no SSE stream (this server has no server-initiated notifications to push). */
   app.post("/mcp", async (req, reply) => {
     const h = req.headers.authorization ?? ""; const apiKey = h.startsWith("Bearer ") ? h.slice(7) : "";
-    const handle = createMcp(injectApiCall(app, apiKey));
+    const handle = createMcp(injectApiCall(app, apiKey, req.ip));
     const body = req.body as any; const msgs = Array.isArray(body) ? body : [body];
     const out: any[] = []; for (const m of msgs) { const r = await handle(m); if (r) out.push(r); }
     if (!out.length) return reply.code(202).send();

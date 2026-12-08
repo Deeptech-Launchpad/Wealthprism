@@ -71,9 +71,9 @@ export function httpApiCall(baseUrl = process.env.FO_API_URL ?? "http://localhos
 /** In-process client for the HTTP transport (FO-104 v1.2): routes through the same Fastify instance via `app.inject`, so a remote MCP client
  *  authenticates with its own bearer API key per request — no server-wide `FO_API_KEY`, and the full auth / RLS / scope pipeline runs exactly
  *  as it would for a real HTTP call, just without the network hop. */
-export function injectApiCall(app: { inject: (opts: { method: string; url: string; headers: Record<string, string>; payload?: unknown }) => Promise<{ statusCode: number; json(): any; payload: string }> }, apiKey: string): ApiCall {
+export function injectApiCall(app: { inject: (opts: { method: string; url: string; headers: Record<string, string>; payload?: unknown; remoteAddress?: string }) => Promise<{ statusCode: number; json(): any; payload: string }> }, apiKey: string, remoteAddress?: string): ApiCall {
   return async (method, path, body) => {
-    const res = await app.inject({ method, url: `/api/v1${path}`, headers: { authorization: `Bearer ${apiKey}`, ...(body !== undefined ? { "content-type": "application/json" } : {}) }, payload: body });
+    const res = await app.inject({ method, url: `/api/v1${path}`, headers: { authorization: `Bearer ${apiKey}`, ...(body !== undefined ? { "content-type": "application/json" } : {}) }, payload: body, remoteAddress });   // counted against the caller's own limit
     let json: any; try { json = res.json(); } catch { json = res.payload; }
     return { status: res.statusCode, body: json };
   };

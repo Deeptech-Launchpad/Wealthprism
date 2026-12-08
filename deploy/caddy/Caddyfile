@@ -1,5 +1,9 @@
 {
   email {$CADDY_EMAIL:admin@example.com}
+  # the host's nginx reaches Caddy over the private Docker network: keep the visitor address it forwards
+  servers {
+    trusted_proxies static private_ranges
+  }
 }
 
 # With a domain: HTTPS for app + api. Without one (DOMAIN empty), Caddy serves plain HTTP on the VPS IP.
