@@ -161,7 +161,7 @@ describe("imports", () => {
     });
     const settle = [
       "Date,Narration,Chq./Ref.No.,Value Dt,Withdrawal Amt.,Deposit Amt.,Closing Balance",
-      "12/09/26,NEFT CR-R. SUNDARAM RENT SEP,N254260912999999,12/09/26,,420.00,21987.60",
+      "12/09/26,NEFT CR-R. SUNDARAM SEP,N254260912999999,12/09/26,,420.00,21987.60",   // no "rent" in the narration: the category must come from the match
     ].join("\n");
     const r2 = await upload({ text: settle, bank_account_id: hdfcAccountId });
     expect(r2.statusCode).toBe(201);
@@ -174,6 +174,7 @@ describe("imports", () => {
     expect(settled.bank_txn_id).toBeTruthy();
     const after = (await app.inject({ url: `/api/v1/bank-txns?account_id=${hdfcAccountId}`, headers: h() })).json().items;
     expect(after.find((t: any) => t.id === settled.bank_txn_id).link_type).toBe("rent");
+    expect(after.find((t: any) => t.id === settled.bank_txn_id).category).toBe("Rental income");
     // …and the overdue-rent task it raised is closed
     const open = (await app.inject({ url: "/api/v1/tasks?status=open", headers: h() })).json();
     expect(open.some((t: any) => t.source_type === "rent_schedule" && t.source_id === overdue.id)).toBe(false);

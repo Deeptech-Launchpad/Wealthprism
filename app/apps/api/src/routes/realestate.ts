@@ -4,6 +4,7 @@ import { requireFamily, requireRole } from "../lib/auth.js";
 import { withFamily, money } from "../lib/db.js";
 import { generateRentSchedule, gstSplit, fyOf, fyStart, propertyPnl } from "@fo/finance";
 import { ensureGstReturns } from "../jobs/tasks.js";
+import { linkRentCredit, unlinkRentCredit } from "../lib/banking.js";
 
 // a pg DATE arrives as local midnight: read the local calendar day, so a machine east of UTC does not show it a day early
 const iso = (d: any) => { if (!d) return null; if (typeof d === "string") return d.slice(0, 10); const x = new Date(d); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`; };
@@ -249,7 +250,7 @@ export default async function routes(app: FastifyInstance) {
       const row = (await c.query("select * from rent_schedule where id=$1", [id])).rows[0];
       if (!row) return void reply.code(404).send({ title: "Not found", status: 404 });
       let amount = b.amount, on = b.received_on ?? today();
-      if (b.bank_txn_id) { const t = (await c.query("select amount, txn_date from bank_txns where id=$1", [b.bank_txn_id])).rows[0]; if (!t) return void reply.code(404).send({ title: "Bank transaction not found", status: 404 }); amount ??= Number(t.amount); on = b.received_on ?? iso(t.txn_date)!; await c.query("update bank_txns set link_type='rent', link_id=$2 where id=$1", [b.bank_txn_id, id]); }
+      if (b.bank_txn_id) { const t = (await c.query("select amount, txn_date from bank_txns where id=$1", [b.bank_txn_id])).rows[0]; if (!t) return void reply.code(404).send({ title: "Bank transaction not found", status: 404 }); amount ??= Number(t.amount); on = b.received_on ?? iso(t.txn_date)!; await linkRentCredit(c, b.bank_txn_id, id); }
       const total = Number(row.received_amount) + (amount ?? 0);
       const expectedNet = Number(row.expected_rent) + Number(row.expected_gst) - Number(row.expected_tds);
       const status = b.waive ? "waived" : total + 0.5 >= expectedNet || total + 0.5 >= Number(row.expected_rent) ? "received" : total > 0 ? "partial" : row.status;
@@ -269,7 +270,7 @@ export default async function routes(app: FastifyInstance) {
       const status = iso(row.due_date)! < today() ? "overdue" : "due";
       await c.query("update rent_schedule set received_amount=0, received_on=null, bank_txn_id=null, status=$2 where id=$1", [id, status]);
       // release the bank line that was matched to this rent, so a later bank import can match it again
-      await c.query("update bank_txns set link_type='none', link_id=null where family_id=$1 and link_type='rent' and link_id=$2", [fam, id]);
+      await unlinkRentCredit(c, fam, id);
       await c.query("insert into audit_log (family_id, user_id, action, table_name, row_id, before, after) values ($1,$2,'revert','rent_schedule',$3,$4,$5)", [fam, req.user!.id, id, JSON.stringify({ status: row.status, received_amount: row.received_amount }), JSON.stringify({ status })]);
       return rentView((await c.query(`${RENT_SQL} where rs.id=$1`, [id])).rows[0]);
     });
