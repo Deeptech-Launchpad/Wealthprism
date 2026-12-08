@@ -32,11 +32,26 @@ export function Reports() {
   </>);
 }
 
+/** Parameters that name a record are picked from a list; nobody knows the ids. */
+function Pick({ path, text, value, onChange }: { path: string; text: (x: any) => string; value: string; onChange: (v: string) => void }) {
+  const list = useApi<any>(path, [path]); const items: any[] = (Array.isArray(list.data) ? list.data : list.data?.items ?? []).filter((x: any) => !x.is_group);
+  return <select style={inp} value={value} onChange={(e) => onChange(e.target.value)}><option value="">{items.length ? "Choose…" : "Nothing to choose"}</option>{items.map((x) => <option key={x.id} value={x.id}>{text(x)}</option>)}</select>;
+}
+function Picker({ picker, value, onChange }: { picker: { path: string; text: (x: any) => string } | { first: string }; value: string; onChange: (v: string) => void }) {
+  return "first" in picker ? <select style={inp} disabled><option>{picker.first}</option></select> : <Pick {...picker} value={value} onChange={onChange} />;
+}
+const PICKERS: Record<string, (v: any) => { path: string; text: (x: any) => string } | { first: string }> = {
+  account_id: (v) => (v.entity_id ? { path: `/gl/accounts?entity_id=${v.entity_id}`, text: (a) => `${a.code} · ${a.name}` } : { first: "Choose an entity first" }),
+  bank_account_id: () => ({ path: "/bank-accounts", text: (b) => `${b.entity_name} · ${b.bank} ${b.account_masked}` }),
+  proposal_id: () => ({ path: "/research/proposals", text: (p) => p.title ?? p.instrument_name ?? p.id }),
+};
+
 /** Parameter form driven by the catalogue's param definitions. */
 function Params({ def, value, onChange, ents }: { def: any; value: any; onChange: (v: any) => void; ents: any[] }) {
   return (<div className="row gap" style={{ flexWrap: "wrap", alignItems: "flex-end" }}>
     {def.params.map((p: any) => <Field key={p.name} label={`${p.label ?? label(p.name)}${p.required ? " *" : ""}`}>
-      {p.type === "entity" ? <select style={inp} value={value[p.name] ?? ""} onChange={(e) => onChange({ ...value, [p.name]: e.target.value })}><option value="">All entities</option>{ents.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</select>
+      {PICKERS[p.name] ? <Picker picker={PICKERS[p.name](value)} value={value[p.name] ?? ""} onChange={(v) => onChange({ ...value, [p.name]: v })} />
+        : p.type === "entity" ? <select style={inp} value={value[p.name] ?? ""} onChange={(e) => onChange({ ...value, [p.name]: e.target.value, account_id: undefined })}><option value="">All entities</option>{ents.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</select>
         : p.type === "enum" ? <select style={inp} value={value[p.name] ?? p.default ?? ""} onChange={(e) => onChange({ ...value, [p.name]: e.target.value })}>{(p.options ?? []).map((o: string) => <option key={o} value={o}>{o}</option>)}</select>
         : p.type === "fy" ? <input style={{ ...inp, width: 90 }} placeholder="2026-27" value={value[p.name] ?? ""} onChange={(e) => onChange({ ...value, [p.name]: e.target.value })} />
         : p.type === "date" ? <input style={inp} type="date" value={value[p.name] ?? ""} onChange={(e) => onChange({ ...value, [p.name]: e.target.value })} />
