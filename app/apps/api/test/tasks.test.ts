@@ -25,6 +25,8 @@ beforeAll(async () => {
   // Earlier test files call routes that generate tasks with the real date (the deposit routes do), which leaves GST returns and tasks for September
   // in the shared database. The seed has none, and this file creates them itself on 2 Oct, so start from the seed.
   await run(async (c) => { await c.query("delete from tasks where source_type='gst_return' and source_id in (select id from gst_returns where period_month >= '2026-09-01')"); await c.query("delete from gst_returns where period_month >= '2026-09-01'"); });
+  // The policy review route generates tasks as of any date it is given (policy tests use Feb 2027), which leaves an open rent-overdue task behind.
+  await run((c) => c.query("delete from tasks where source_type='rent_schedule'"));
   await run(async (c) => {
     for (const t of TABLES) before[t] = (await c.query(`select id::text k from ${t}`)).rows.map((r) => r.k);
     rentBefore = (await c.query("select id, status, received_amount from rent_schedule")).rows;
