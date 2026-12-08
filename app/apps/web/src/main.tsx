@@ -43,6 +43,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/invite" element={<InviteAccept />} />
+        <Route path="/accept-invite" element={<InviteAccept viewer />} />
         <Route path="/forgot-password" element={<ForgotPassword />} />
         <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="/" element={<Root />}>
