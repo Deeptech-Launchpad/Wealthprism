@@ -6,6 +6,8 @@ const LAYOUTS: Layout[] = [
   { provider: "sbi", date: ["txn date"], narration: ["description"], withdrawal: ["debit"], deposit: ["credit"], balance: ["balance"], ref: ["ref no./cheque no."], valueDate: ["value date"] },
   { provider: "kotak", date: ["date"], narration: ["description"], withdrawal: ["debit"], deposit: ["credit"], balance: ["balance"], ref: ["chq / ref number"] },
   { provider: "axis", date: ["tran date"], narration: ["particulars"], withdrawal: ["debit"], deposit: ["credit"], balance: ["balance"], ref: ["chq no"] },
+  // any other bank: the template offered on the Imports page (apps/web/public/templates/bank-statement-template.csv)
+  { provider: "template", date: ["date"], narration: ["narration"], withdrawal: ["withdrawal"], deposit: ["deposit"], balance: ["balance"], ref: ["reference"] },
 ];
 /** Detects the bank layout from the header row; parses any bank whose header matches a layout. */
 export function parseBankCsv(text: string, accountMasked?: string): ParseResult<ParsedBankTxn> {

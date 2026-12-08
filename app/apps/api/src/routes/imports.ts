@@ -6,7 +6,7 @@ import { z } from "zod";
 import { createHash } from "node:crypto";
 import { requireFamily, requireRole } from "../lib/auth.js";
 import { withFamily, money } from "../lib/db.js";
-import { detect, parseAny, parseMappedContractNote, headerSignature, parseCasText, parseZerodhaTradebook, parseBankCsv, parseAaDeposit, parseForm26AS, type ParsedInvestmentTxn, type ParsedBankTxn } from "@fo/parsers";
+import { detect, parseAny, parseMappedContractNote, headerSignature, parseCasText, parseZerodhaTradebook, parseBankCsv, parseAaDeposit, parseForm26AS, type ParsedInvestmentTxn, type ParsedBankTxn, templateMapping } from "@fo/parsers";
 import { extractPdfText, PdfError } from "@fo/reports";
 import { consumeFifo, foreclosureCreditMatches } from "@fo/finance";
 import { matchActuals } from "../jobs/planning.js";
@@ -222,6 +222,8 @@ export async function runImport(c: any, fam: string, userId: string | null, inpu
   const prior = (await c.query("select id, status from import_jobs where family_id=$1 and error_log @> $2::jsonb and status='done'", [fam, JSON.stringify([{ sha }])])).rows[0];
   if (prior) return { code: 200, body: { id: prior.id, status: "done", duplicate_of_previous_upload: true } };
   // Plain text that is neither a statement the app reads nor a table (no columns, one line) is refused before any job is recorded.
+  // the column mapping is for broker trades: a bank file with unknown headers is pointed to the bank template instead
+  if (!mapping && !input.jobId && bankAccountId && !detect(text)) return { code: 422, body: { title: "This bank statement layout is not recognised", detail: "Download the bank statement template, copy your statement's rows into it and upload that file.", status: 422 } };
   // A table the app does not recognise still goes to the column-mapping step.
   const tabular = /[,\t|;]/.test(text) && text.split(/\r?\n/).filter((l) => l.trim()).length >= 2;
   if (!mapping && !input.jobId && !detect(text) && !tabular) return { code: 422, body: { title: "Not a recognised statement", detail: "This is not a bank, broker or mutual-fund statement the app can read. Upload the statement file itself (CAS text, bank CSV or contract note).", status: 422 } };
@@ -235,7 +237,7 @@ export async function runImport(c: any, fam: string, userId: string | null, inpu
       (result as any).provider = provider ?? "generic"; }
     else if (!kind) {
       const sig = headerSignature(text);
-      const saved = (await c.query("select provider, mapping from import_mappings where (family_id=$1 or family_id is null) and source='contract_note' and header_signature=$2 order by family_id nulls last limit 1", [fam, sig])).rows[0];
+      const saved = (await c.query("select provider, mapping from import_mappings where (family_id=$1 or family_id is null) and source='contract_note' and header_signature=$2 order by family_id nulls last limit 1", [fam, sig])).rows[0] ?? templateMapping(sig);
       if (saved) { result = parseMappedContractNote(text, saved.mapping, saved.provider); kind = "zerodha" as any; }
       else {
         const detected_headers = sig.split("|");

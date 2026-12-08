@@ -2,6 +2,12 @@ import { csv, dedupKey, parseDate, parseIndianNumber, ParsedInvestmentTxn, Parse
 /** Mapping assistant: user maps required fields to column headers once; saved per header signature. */
 export interface ContractNoteMapping { date: string; instrument: string; isin?: string; side: string; quantity: string; price: string; charges?: string[]; ref?: string; buyValues?: string[]; sellValues?: string[] }
 export function headerSignature(text: string): string { return csv(text)[0].map((x) => x.trim().toLowerCase()).join("|"); }
+/** The trade template offered on the Imports page (apps/web/public/templates/trades-template.csv): its columns are already known. */
+const TRADE_TEMPLATE: ContractNoteMapping = { date: "Trade Date", instrument: "Instrument", isin: "ISIN", side: "Buy/Sell", quantity: "Quantity", price: "Price", charges: ["Brokerage", "STT", "GST", "Other Charges", "Stamp Duty"], ref: "Reference" };
+const TRADE_TEMPLATE_SIGNATURE = "trade date|instrument|isin|buy/sell|quantity|price|brokerage|stt|gst|other charges|stamp duty|reference";
+export function templateMapping(signature: string): { provider: string; mapping: ContractNoteMapping } | null {
+  return signature === TRADE_TEMPLATE_SIGNATURE ? { provider: "template", mapping: TRADE_TEMPLATE } : null;
+}
 export function parseMappedContractNote(text: string, m: ContractNoteMapping, provider = "generic"): ParseResult<ParsedInvestmentTxn> {
   const rows = csv(text); const h = rows[0].map((x) => x.trim());
   const idx = (name?: string) => (name ? h.findIndex((x) => x.toLowerCase() === name.toLowerCase()) : -1);

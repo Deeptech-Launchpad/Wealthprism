@@ -77,6 +77,10 @@ export function ImportPanel({ kind = "statement", bankAccountId, onDone }: { kin
         <div><b>{file ? file.name : kind === "bank" ? "Drop a bank statement CSV or AA JSON" : "Drop a CAS text, tradebook or contract note CSV, or Form 26AS"}</b></div>
         <div className="small mute">{kind === "bank" ? "HDFC, ICICI, SBI, Kotak and Axis layouts are recognised automatically" : "CAMS / KFintech CAS · Zerodha tradebook · any broker via the mapping assistant · TRACES 26AS · up to 25 MB"}</div>
       </div>
+      <div className="small mute">
+        {kind === "bank" ? <>Another bank? <a href="/templates/bank-statement-template.csv" download>Download the bank statement template</a>, copy your rows into it and upload it.</>
+          : <>Broker not listed? <a href="/templates/trades-template.csv" download>Download the trade template</a>, add your share trades (Buy/Sell as B or S, dates as 08/12/2026), choose the entity and upload it. Mutual funds come from the CAS.</>}
+      </div>
       <div className="row gap" style={{ flexWrap: "wrap", alignItems: "flex-end" }}>
         {kind === "bank" ? (
           <label className="field">Bank account
