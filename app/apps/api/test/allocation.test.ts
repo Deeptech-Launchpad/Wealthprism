@@ -79,7 +79,7 @@ describe("asset-class lens", () => {
     expect((await send("PUT", "/asset-class-targets", { targets: [{ alloc_class: "equity", target_pct: 70 }, { alloc_class: "debt", target_pct: 40 }] })).code).toBe(422);
     const s = (await get("/allocation/status")).body; expect(s.model).toBe("Moderate"); expect(s.look_through).toBe(true); expect(s.satellite_pct).toBeGreaterThan(0);
     const eq = s.rows.find((r: any) => r.alloc_class === "equity"); expect(eq).toMatchObject({ target_pct: 60, min_pct: 50, max_pct: 70, band_breached: true, status: "breach" }); expect(eq.look_through_pct).toBeLessThan(50); expect(eq.look_through_pct).not.toBe(eq.actual_pct);   // funds split through to their underlying
-    expect(s.rows.find((r: any) => r.alloc_class === "real_estate").status).toBe("untargeted"); expect(Math.abs(s.rows.reduce((a: number, r: any) => a + r.look_through_pct, 0) - 100)).toBeLessThan(0.2);
+    expect(s.rows.find((r: any) => r.alloc_class === "real_estate")).toBeUndefined();   // the family policy leaves property out of the mix expect(Math.abs(s.rows.reduce((a: number, r: any) => a + r.look_through_pct, 0) - 100)).toBeLessThan(0.2);
     const headline = (await get("/allocation/status?look_through=false")).body; expect(headline.look_through).toBe(false);
     const band = await run((c) => gen("allocation_band").run(c, FAMILY, TODAY)); expect(band.drafts.some((d: any) => d.title.startsWith("equity outside its band"))).toBe(true); expect(band.drafts[0].module).toBe("goals");
     const mine = await send("POST", "/model-portfolios", { code: "test_barbell", name: "Test barbell", mix: { equity: 50, cash: 50 } }); expect(mine.code).toBe(201); expect(mine.body.bands.equity).toEqual([40, 60]);

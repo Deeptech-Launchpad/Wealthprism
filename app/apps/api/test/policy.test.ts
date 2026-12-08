@@ -75,7 +75,7 @@ describe("policies, inheritance and compliance (FO-140, FO-144)", () => {
     expect(r.task_ids.length).toBe(1); const tasks = (await get("/tasks?status=open&module=policy")).body; expect(tasks.some((t: any) => t.source_id === P_RET && /Policy breach: Retirement/.test(t.title))).toBe(true);
     expect((await send("POST", `/policies/${P_RET}/compliance`)).body.task_ids).toEqual(r.task_ids); // re-evaluation does not duplicate the task
     const huf = (await send("POST", `/policies/${P_HUF}/compliance`)).body; expect(huf.overall).toBe("compliant"); expect(huf.metrics.allocation.asset_class.alternatives).toBeCloseTo(79.87, 1); expect(huf.metrics.liquidity_months).toBeCloseTo(15.16, 1);
-    const fam = (await send("POST", `/policies/${P_FAMILY}/compliance`)).body; expect(fam.overall).toBe("warning"); expect(fam.warnings).toBe(4); expect(fam.metrics.issuer_top).toBe("HDFC Bank");
+    const fam = (await send("POST", `/policies/${P_FAMILY}/compliance`)).body; expect(fam.overall).toBe("warning"); expect(fam.warnings).toBe(1);   // the jewellery counts, so the locked-in and single-issuer shares fall below their warning lines expect(fam.metrics.issuer_top).toBe("HDFC Bank");
     expect((await get(`/policies/${P_FAMILY}/compliance?history=1`)).body.length).toBeGreaterThanOrEqual(1);
     expect((await get(`/policies/${P_FAMILY}/compliance`)).body.overall).toBe("warning");
   });

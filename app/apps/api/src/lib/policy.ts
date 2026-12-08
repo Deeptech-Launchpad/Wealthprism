@@ -39,6 +39,15 @@ export async function governingPolicy(c: pg.PoolClient, entityId?: string | null
   return (await c.query("select * from investment_policies where scope='family' and deleted_at is null and current_version_id is not null order by created_at limit 1")).rows[0] ?? null;
 }
 
+// ---------- what counts in the investment mix ----------
+// Compliance, Rebalancing and Goals share these two rules so their percentages agree: deposits and physical gold always count,
+// property only when the policy says so (with no active policy there is nothing to say otherwise, so it counts).
+export async function physicalGold(c: pg.PoolClient, familyId: string, entityId?: string | null): Promise<{ id: string; entity_id: string; name: string; value: number; acquired_on: string | null }[]> {
+  return (await c.query("select id, entity_id, name, coalesce(current_value, cost, 0) v, acquired_on::text acquired_on from lifestyle_assets where family_id=$1 and deleted_at is null and include_in_net_worth and kind::text <> 'vehicle' and (kind::text in ('gold','silver','jewellery') or name ilike '%gold%') and ($2::uuid is null or entity_id=$2)", [familyId, entityId ?? null])).rows
+    .map((g) => ({ id: g.id, entity_id: g.entity_id, name: g.name, value: Number(g.v), acquired_on: g.acquired_on })).filter((g) => g.value > 0);
+}
+export const propertyCounts = (clauses: PolicyClauses | null | undefined) => (clauses ? !!clauses.constraints?.include_real_estate : true);
+
 // ---------- snapshot: look-through positions of the policy's scope ----------
 export interface PolicySnapshot extends Snapshot { total: number; scope: { type: "family" | "entity" | "goal"; id: string }; liquid: number; monthlySpend: number | null; series_periods: number; benchmark: string | null }
 export async function snapshotFor(c: pg.PoolClient, familyId: string, policy: any, eff: PolicyClauses, asOf = today()): Promise<PolicySnapshot> {
@@ -63,7 +72,8 @@ export async function snapshotFor(c: pg.PoolClient, familyId: string, policy: an
   for (const d of await activeDepositValues(c, familyId, policy.entity_id ?? null)) { if (goalDeps && !goalDeps.has(d.id)) continue; if (d.value <= 0) continue;
     positions.push({ id: d.id, name: `${d.bank} ${d.kind.toUpperCase()}${d.account_no ? " " + d.account_no : ""}`, value: r2(d.value), allocClass: "debt", instrumentType: "deposit", issuer: d.bank, rating: /^(ppf|epf|ssy)$/i.test(String(d.kind)) ? "AAA" : null, liquidityClass: "t3", currency: "INR", bucket: d.bucket, subClass: "bank_deposit", geography: "IN", entityId: d.entity_id }); }
   if (!goal) for (const [eid, v] of Object.entries(state.cash)) if (v > 0) positions.push({ id: `cash:${eid}`, name: "Bank balances", value: r2(v), allocClass: "cash", instrumentType: "cash", liquidityClass: "t0", currency: "INR", bucket: "liquidity", subClass: "bank", geography: "IN", entityId: eid });
-  if (eff.constraints?.include_real_estate) for (const p of (goal ? state.properties.filter((x) => goal.linkedPropertyIds.includes(x.id)) : state.properties)) positions.push({ id: p.id, name: p.name, value: r2(p.value * p.ownershipPct / 100), allocClass: "real_estate", instrumentType: "property", liquidityClass: "locked", currency: "INR", bucket: "growth", subClass: "residential", geography: "IN", entityId: p.entityId, cost: p.cost * p.ownershipPct / 100 });
+  if (!goal) for (const g of await physicalGold(c, familyId, policy.entity_id)) positions.push({ id: g.id, name: g.name, value: r2(g.value), allocClass: "gold", instrumentType: "physical_gold", liquidityClass: "t7", currency: "INR", bucket: "growth", subClass: "gold", geography: "IN", entityId: g.entity_id });
+  if (propertyCounts(eff)) for (const p of (goal ? state.properties.filter((x) => goal.linkedPropertyIds.includes(x.id)) : state.properties)) positions.push({ id: p.id, name: p.name, value: r2(p.value * p.ownershipPct / 100), allocClass: "real_estate", instrumentType: "property", liquidityClass: "locked", currency: "INR", bucket: "growth", subClass: "residential", geography: "IN", entityId: p.entityId, cost: p.cost * p.ownershipPct / 100 });
   const total = positions.reduce((s, p) => s + p.value, 0);
   const lens = (key: (p: typeof positions[number]) => string) => { const m: Record<string, number> = {}; for (const p of positions) m[key(p)] = (m[key(p)] ?? 0) + p.value; return Object.fromEntries(Object.entries(m).map(([k, v]) => [k, total ? r2(v / total * 100) : 0])); };
   const allocation: Snapshot["allocation"] = { bucket: lens((p) => p.bucket), asset_class: lens((p) => p.allocClass), sub_class: lens((p) => p.subClass), geography: lens((p) => p.geography), currency: lens((p) => p.currency ?? "INR") };
