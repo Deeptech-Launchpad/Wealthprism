@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { buildApp } from "../src/server.js";
 import { withFamily } from "../src/lib/db.js";
-import { yearEndClose } from "../src/lib/gl.js";
+import { autopost, generateOpening, yearEndClose } from "../src/lib/gl.js";
 
 // Posted journals are immutable (db/007), so this suite is delta-based: every assertion compares against state it created
 // or against seeded events that post idempotently, and teardown removes only rows that can legally be removed.
@@ -48,7 +48,7 @@ describe("opening balances and auto-posting (FO-110, FO-113)", () => {
     const pv = (await get(`/gl/opening-balances/preview?entity_id=${HUF}&as_of=2026-04-01`)).body;
     expect(pv.debit).toBeCloseTo(pv.credit, 2);
     const expected = await withFamily(FAMILY, async (c) => ({
-      holdings: Number((await c.query("select sum(coalesce((select sum(remaining_qty*unit_cost+charges) from lots l where l.holding_id=h.id and remaining_qty > 0 and l.buy_date < '2026-04-01'), case when not exists (select 1 from lots l where l.holding_id=h.id) then h.quantity*h.avg_cost else 0 end)) v from holdings h where h.entity_id=$1 and h.quantity > 0", [HUF])).rows[0].v),
+      holdings: Number((await c.query("select coalesce((select sum(coalesce((select sum(remaining_qty*unit_cost + case when quantity > 0 then charges*remaining_qty/quantity else 0 end) from lots l where l.holding_id=h.id and remaining_qty > 0 and l.buy_date < '2026-04-01'), case when not exists (select 1 from lots l where l.holding_id=h.id) then h.quantity*h.avg_cost else 0 end)) from holdings h where h.entity_id=$1 and h.quantity > 0), 0) + coalesce((select sum(g.cost) from realized_gains g where g.entity_id=$1 and g.buy_date < '2026-04-01' and g.sell_date >= '2026-04-01' and exists (select 1 from holdings h where h.entity_id=g.entity_id and h.instrument_id=g.instrument_id)), 0) v", [HUF])).rows[0].v),
       bank: Number((await c.query("select sum(b.balance - coalesce((select sum(amount) from bank_txns t where t.bank_account_id=b.id and t.txn_date >= '2026-04-01'),0)) v from bank_accounts b where b.entity_id=$1 and b.deleted_at is null and b.type <> 'card'", [HUF])).rows[0].v),
       deposits: Number((await c.query("select coalesce(sum(l.deposit),0) v from leases l join properties p on p.id=l.property_id join property_owners o on o.property_id=p.id where o.entity_id=$1 and l.status='active' and l.start_date < '2026-04-01'", [HUF])).rows[0].v),
     }));
@@ -63,6 +63,32 @@ describe("opening balances and auto-posting (FO-110, FO-113)", () => {
     expect(tb.reduce((s: number, r: any) => s + r.debit, 0)).toBeCloseTo(tb.reduce((s: number, r: any) => s + r.credit, 0), 2);
     expect(tb.find((r: any) => r.code === "1110").closing).toBeCloseTo(expected.bank, 1);
   });
+  it("includes in the opening what was held on the start date and sold later, but not what was bought after it (rolled back)", async () => {
+    let lines: any[] = [];
+    await withFamily(FAMILY, async (c) => {
+      const inst = (await c.query("select i.id, i.name from instruments i where i.type='stock' and not exists (select 1 from holdings h where h.entity_id=$1 and h.instrument_id=i.id) and not exists (select 1 from realized_gains g where g.entity_id=$1 and g.instrument_id=i.id) limit 1", [HUF])).rows[0];
+      const sold = (buy: string, cost: number) => c.query("insert into realized_gains (family_id, entity_id, instrument_id, fy, buy_date, sell_date, quantity, cost, proceeds, gain, term, asset_class) values ($1,$2,$3,$4,$5,'2026-07-04',3,$6,$6,0,'long','equity')", [FAMILY, HUF, inst.id, FY, buy, cost]);
+      await sold("2022-02-01", 5100); await sold("2026-05-01", 900);
+      lines = (await generateOpening(c, FAMILY, HUF, "2026-04-01")).filter((l) => l.label === inst.name);
+      throw new Error("rollback");
+    }).catch((e) => { if (e.message !== "rollback") throw e; });
+    expect(lines.map((l) => [l.account_code, l.debit])).toEqual([["1210", 5100]]);
+  });
+  it("books a tenant's deposit handed back, and opens with a deposit that was returned only after the start date (rolled back)", async () => {
+    let lines: any[] = [], opening: any[] = [], before = 0;
+    await withFamily(FAMILY, async (c) => {
+      const lease = (await c.query("select l.id, l.property_id from leases l join property_owners o on o.property_id=l.property_id where o.entity_id=$1 and l.status='active' limit 1", [HUF])).rows[0];
+      const held = async () => (await generateOpening(c, FAMILY, HUF, "2026-04-01")).filter((l) => l.account_code === "2230").reduce((s, l) => s + Number(l.credit ?? 0), 0);
+      before = await held();
+      await c.query("update leases set deposit=900, start_date='2025-04-01', status='ended', refunded_on='2026-09-08', refunded_amount=700 where id=$1", [lease.id]);
+      opening = [await held()];
+      await autopost(c, FAMILY, { entityId: HUF });
+      lines = (await c.query("select a.code, l.debit, l.credit from gl_journals j join gl_lines l on l.journal_id=j.id join gl_accounts a on a.id=l.account_id where j.source_type='lease_refund' and j.source_id=$1", [lease.id])).rows;
+      throw new Error("rollback");
+    }).catch((e) => { if (e.message !== "rollback") throw e; });
+    expect(lines.map((l) => [l.code, Number(l.debit), Number(l.credit)]).sort()).toEqual([["1110", 0, 700], ["2230", 700, 0]]);
+    expect(opening[0]).toBeGreaterThanOrEqual(900); // still held on 1 April
+  });
   it("auto-posts seeded events by rule: rent accrual with GST, receipt net of TDS clears the receivable, the Axis loss, property tax; a re-run posts nothing", async () => {
     const run = await send("POST", "/gl/unposted", { entity_id: HUF }); expect(run.code).toBe(202); expect(run.body.queued).toBe(0);
     const accrual = (await journalsFor(HUF, "rent_schedule")).find((j: any) => j.source_id === RACE_COURSE_SEP); expect(accrual).toBeTruthy();
@@ -75,6 +101,23 @@ describe("opening balances and auto-posting (FO-110, FO-113)", () => {
     // the Kovai NEFT credit is the receipt of that rent, not a second income event
     expect((await journalsFor(HUF, "bank_txn")).some((j: any) => /KOVAI/.test(j.narration))).toBe(false);
     const again = await send("POST", "/gl/unposted", { entity_id: HUF }); expect(again.body.posted).toBe(0); expect(again.body.queued).toBe(0);
+  });
+  it("posts a sale that carried brokerage: balanced, with the gain net of charges as in the capital gains report (rolled back)", async () => {
+    let lines: any[] = [], queued = 0;
+    await withFamily(FAMILY, async (c) => {
+      const inst = (await c.query("select i.id from instruments i join holdings h on h.instrument_id=i.id where h.entity_id=$1 and i.type in ('stock','mf','etf') limit 1", [HUF])).rows[0].id;
+      const txn = (await c.query("insert into investment_txns (family_id, entity_id, instrument_id, type, txn_date, quantity, price, amount, charges, source, hash) values ($1,$2,$3,'sell','2026-09-08',5,1028,5140,6.10,'manual','gltest-sale-charges') returning id", [FAMILY, HUF, inst])).rows[0].id;
+      // what the importer records: proceeds net of the sale's charges
+      await c.query("insert into realized_gains (family_id, entity_id, instrument_id, sell_txn_id, fy, buy_date, sell_date, quantity, cost, proceeds, gain, term, asset_class) values ($1,$2,$3,$4,$5,'2024-01-09','2026-09-08',5,5006,5133.90,127.90,'long','equity')", [FAMILY, HUF, inst, txn, FY]);
+      queued = (await autopost(c, FAMILY, { entityId: HUF })).queued;
+      lines = (await c.query("select a.code, l.debit, l.credit from gl_journals j join gl_lines l on l.journal_id=j.id join gl_accounts a on a.id=l.account_id where j.source_type='investment_txn' and j.source_id=$1", [txn])).rows;
+      throw new Error("rollback");
+    }).catch((e) => { if (e.message !== "rollback") throw e; });
+    expect(queued).toBe(0);
+    const total = (side: "debit" | "credit") => lines.reduce((s, l) => s + Number(l[side]), 0);
+    expect(total("debit")).toBeCloseTo(total("credit"), 2);
+    expect(Number(lines.find((l) => l.code === "1110").debit)).toBeCloseTo(5133.9, 2);
+    expect(Number(lines.find((l) => l.code === "4410").credit)).toBeCloseTo(127.9, 2);
   });
   it("an event without a rule waits in the unposted queue until a family override is added, then posts on the next run", async () => {
     await withFamily(FAMILY, async (c) => {
