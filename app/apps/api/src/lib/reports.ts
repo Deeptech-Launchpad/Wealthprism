@@ -11,6 +11,7 @@ import { fyOf } from "@fo/finance";
 import { storeDocument, documentView } from "./documents.js";
 import { sendEmail } from "./notify.js";
 import { issueTokens, issueInternalToken } from "./auth.js";
+import { internalHeaders } from "./internal.js";
 import { withFamily, pool } from "./db.js";
 
 export class ReportError extends Error { constructor(public status: number, m: string, public extra?: any) { super(m); } }
@@ -385,7 +386,7 @@ export async function buildDoc(app: FastifyInstance, c: pg.PoolClient, run: RunC
   const scope: string[] | null = run.userId ? (await c.query("select entity_scope from family_members where family_id=$1 and user_id=$2", [run.familyId, run.userId])).rows[0]?.entity_scope ?? null : null;
   if (scope?.length) { entities = entities.filter((e) => scope.includes(e.id)); if (params?.entity_id && !scope.includes(params.entity_id)) throw new ReportError(403, "Entity outside your access scope"); if (!params?.entity_id && entities.length === 1) params = { ...params, entity_id: entities[0].id }; }
   // builders read through the API as the requester, on an internal token: same role, entity scope and RLS, but the module gate is the report itself
-  const me = (await pool.query("select id, email, name from users where id=$1", [run.userId])).rows[0]; const headers = me ? { authorization: `Bearer ${issueInternalToken(me)}`, "x-family-id": run.familyId } : run.headers;
+  const me = (await pool.query("select id, email, name from users where id=$1", [run.userId])).rows[0]; const headers = { ...(me ? { authorization: `Bearer ${issueInternalToken(me)}`, "x-family-id": run.familyId } : run.headers), ...internalHeaders() };   // one report is many reads: the request that asked for it was already counted
   const api = async <T,>(path: string): Promise<T> => { const r = await app.inject({ url: `/api/v1${path}`, headers }); if (r.statusCode >= 300) throw new ReportError(r.statusCode === 403 ? 403 : 502, `${path}: ${r.statusCode} ${(r.json?.() as any)?.title ?? ""}`.trim()); return r.json() as T; };
   const ctx: Ctx = { app, c, familyId: run.familyId, familyName: fam?.name ?? "Family", userId: run.userId, headers, params: resolveParams(def, params), entities, api, tryApi: async (path) => { try { return await api(path); } catch { return null; } }, now: new Date() };
   return def.build(ctx);
