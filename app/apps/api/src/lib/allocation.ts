@@ -195,6 +195,7 @@ export async function allocationStatus(c: pg.PoolClient, familyId: string, opts:
   let pos = await positions(c, familyId, opts.entityId);
   const gov = await governingPolicy(c, opts.entityId);
   if (!propertyCounts(gov?.current_version_id ? (await effectiveFor(c, gov)).clauses : null)) pos = pos.filter((p) => p.type !== "property");
+  pos = pos.filter((p) => p.alloc_class !== "operating_business");   // a business the family runs is not part of the investment mix
   pos = pos.map((p) => (p.mix_class ? { ...p, alloc_class: p.mix_class } : p));   // class each holding the way Compliance and Rebalancing do
   if (!pol.include_self_occupied) { const so = (await c.query("select id from properties where family_id=$1 and self_occupied", [familyId])).rows.map((r) => r.id); pos = pos.filter((p) => !(p.type === "property" && so.includes(p.id))); }
   if (!pol.include_epf_ppf) pos = pos.filter((p) => !/\b(epf|ppf|nps)\b/i.test(String(p.name)));
