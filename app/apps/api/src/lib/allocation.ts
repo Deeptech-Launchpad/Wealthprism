@@ -6,6 +6,7 @@ import { bucketDrift } from "@fo/finance";
 import { activeDepositValues } from "./depositvalue.js";
 import { money } from "./db.js";
 import { positions } from "./analytics.js";
+import { effectiveFor, governingPolicy, propertyCounts } from "./policy.js";
 import { accountBalance } from "./savings.js";
 
 export class AllocError extends Error { constructor(public status: number, message: string, public extra?: Record<string, unknown>) { super(message); } }
@@ -192,6 +193,9 @@ const classOf = (p: any): string => { const k = String(p.alloc_class ?? ""); if 
 export async function allocationStatus(c: pg.PoolClient, familyId: string, opts: { entityId?: string | null; lookThrough?: boolean } = {}) {
   const pol = await allocationPolicy(c, familyId); const targets = await assetClassTargets(c, familyId, opts.entityId);
   let pos = await positions(c, familyId, opts.entityId);
+  const gov = await governingPolicy(c, opts.entityId);
+  if (!propertyCounts(gov?.current_version_id ? (await effectiveFor(c, gov)).clauses : null)) pos = pos.filter((p) => p.type !== "property");
+  pos = pos.map((p) => (p.mix_class ? { ...p, alloc_class: p.mix_class } : p));   // class each holding the way Compliance and Rebalancing do
   if (!pol.include_self_occupied) { const so = (await c.query("select id from properties where family_id=$1 and self_occupied", [familyId])).rows.map((r) => r.id); pos = pos.filter((p) => !(p.type === "property" && so.includes(p.id))); }
   if (!pol.include_epf_ppf) pos = pos.filter((p) => !/\b(epf|ppf|nps)\b/i.test(String(p.name)));
   const total = pos.reduce((s, p) => s + p.value, 0); const head: Record<string, number> = {}, look: Record<string, number> = {}; let satellite = 0;

@@ -168,7 +168,7 @@ export function seriesMetrics(returns: number[], opts: { periodsPerYear?: number
 
 export interface Position { id: string; name?: string; value: number; allocClass: AllocClass; instrumentType?: string | null; issuer?: string | null; manager?: string | null; sector?: string | null; rating?: string | null; liquidityClass?: string | null; currency?: string | null; modifiedDuration?: number | null; marketCapBand?: string | null }
 export interface ConcentrationMetrics { total: number; concentration_top5: number | null; issuer_max: number | null; issuer_top: string | null; manager_max: number | null; manager_top: string | null; sector_max: number | null; sector_top: string | null; illiquid_max: number; unrated_debt_max: number; fx_exposure_max: number; duration_max: number | null; single_stock_max: number; single_stock_top: string | null }
-const PSEUDO_TYPES = new Set(["cash", "private", "property", "deposit"]); // not instruments: never judged by the permitted-types clause
+const PSEUDO_TYPES = new Set(["cash", "private", "property", "deposit", "physical_gold"]); // not instruments: never judged by the permitted-types clause
 const ILLIQUID = new Set(["quarterly", "locked", "annual"]);
 export const isIlliquid = (p: Position) => ILLIQUID.has(String(p.liquidityClass ?? "").toLowerCase()) || ["pms", "aif"].includes(String(p.instrumentType ?? "").toLowerCase()) || p.allocClass === "alternatives" || p.allocClass === "real_estate";
 export function concentration(positions: Position[]): ConcentrationMetrics {
