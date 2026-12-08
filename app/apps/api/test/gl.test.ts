@@ -74,6 +74,21 @@ describe("opening balances and auto-posting (FO-110, FO-113)", () => {
     }).catch((e) => { if (e.message !== "rollback") throw e; });
     expect(lines.map((l) => [l.account_code, l.debit])).toEqual([["1210", 5100]]);
   });
+  it("books a tenant's deposit handed back, and opens with a deposit that was returned only after the start date (rolled back)", async () => {
+    let lines: any[] = [], opening: any[] = [], before = 0;
+    await withFamily(FAMILY, async (c) => {
+      const lease = (await c.query("select l.id, l.property_id from leases l join property_owners o on o.property_id=l.property_id where o.entity_id=$1 and l.status='active' limit 1", [HUF])).rows[0];
+      const held = async () => (await generateOpening(c, FAMILY, HUF, "2026-04-01")).filter((l) => l.account_code === "2230").reduce((s, l) => s + Number(l.credit ?? 0), 0);
+      before = await held();
+      await c.query("update leases set deposit=900, start_date='2025-04-01', status='ended', refunded_on='2026-09-08', refunded_amount=700 where id=$1", [lease.id]);
+      opening = [await held()];
+      await autopost(c, FAMILY, { entityId: HUF });
+      lines = (await c.query("select a.code, l.debit, l.credit from gl_journals j join gl_lines l on l.journal_id=j.id join gl_accounts a on a.id=l.account_id where j.source_type='lease_refund' and j.source_id=$1", [lease.id])).rows;
+      throw new Error("rollback");
+    }).catch((e) => { if (e.message !== "rollback") throw e; });
+    expect(lines.map((l) => [l.code, Number(l.debit), Number(l.credit)]).sort()).toEqual([["1110", 0, 700], ["2230", 700, 0]]);
+    expect(opening[0]).toBeGreaterThanOrEqual(900); // still held on 1 April
+  });
   it("auto-posts seeded events by rule: rent accrual with GST, receipt net of TDS clears the receivable, the Axis loss, property tax; a re-run posts nothing", async () => {
     const run = await send("POST", "/gl/unposted", { entity_id: HUF }); expect(run.code).toBe(202); expect(run.body.queued).toBe(0);
     const accrual = (await journalsFor(HUF, "rent_schedule")).find((j: any) => j.source_id === RACE_COURSE_SEP); expect(accrual).toBeTruthy();
