@@ -5,7 +5,7 @@
 import { vi, expect } from "vitest";
 
 const DEMO_DATE = "2026-09-12";
-const DEMO_DATE_FILES = ["analytics.test.ts", "api.test.ts", "market.test.ts", "policy.test.ts", "realestate.test.ts", "rebalance.test.ts", "tasks.test.ts"];
+const DEMO_DATE_FILES = ["analytics.test.ts", "api.test.ts", "banking.test.ts", "market.test.ts", "policy.test.ts", "realestate.test.ts", "rebalance.test.ts", "tasks.test.ts"];
 
 const file = expect.getState().testPath ?? "";
 if (DEMO_DATE_FILES.some((f) => file.endsWith(f))) {
