@@ -95,6 +95,12 @@ describe("risk metrics (FO-143)", () => {
     expect(c.concentration_top5).toBe(74.9); expect(c.issuer_max).toBe(9.9); expect(c.issuer_top).toBe("SBI"); expect(c.manager_max).toBe(20); expect(c.manager_top).toBe("PPFAS");
     expect(c.sector_max).toBe(18); expect(c.illiquid_max).toBe(27); expect(c.unrated_debt_max).toBe(0); expect(c.fx_exposure_max).toBe(6.8); expect(c.duration_max).toBe(4.67); expect(c.single_stock_max).toBe(8.1);
   });
+  it("never counts a bank deposit as unrated debt, in the metric or the prohibited clause", () => {
+    const held: Position[] = [{ id: "fd", name: "HDFC Bank FD", value: 5000, allocClass: "debt", instrumentType: "deposit", issuer: "HDFC Bank" }, { id: "ncd", name: "XYZ NCD", value: 5000, allocClass: "debt", instrumentType: "bond", issuer: "XYZ" }];
+    expect(concentration(held).unrated_debt_max).toBe(50); // the unrated bond still counts
+    const check = evaluateCompliance({ ...emptyClauses(), permitted: { prohibited: ["unrated_debt"] } }, { allocation: {}, metrics: {}, positions: held, liquidityMonths: null, year: 2026 } as any).checks.find((x) => x.key === "prohibited")!;
+    expect(check.detail).toBe("XYZ NCD (unrated debt)");
+  });
   it("expected return and volatility of a target mix", () => { expect(expectedPortfolio({ equity: 45, debt: 40, gold: 10, cash: 5 })).toEqual({ ret: 9.28, vol: 8.22 }); });
   it("maps tax asset classes to allocation classes", () => {
     expect(allocClassOf("equity", "mf")).toBe("equity"); expect(allocClassOf("debt_mf_post_apr23", "aif")).toBe("alternatives"); expect(allocClassOf("listed_bond", "bond")).toBe("debt");
