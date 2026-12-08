@@ -47,17 +47,17 @@ sudo docker compose logs -f api               # logs (worker, executor, caddy, p
 git pull && sudo docker compose build && sudo docker compose up -d     # deploy a new version
 sudo docker compose exec api node dist/cli.js create-owner --email you@x.in --name "Name" --family "Family"   # first real user
 sudo docker compose exec api node dist/cli.js set-password --email you@x.in --password 'NewPass!'
-sudo docker compose exec backup /backup.sh    # manual backup (runs inside the backup container, which has pg_dump); nightly runs automatically
-./scripts/restore.sh /backups/<stamp>         # restore
+sudo docker compose exec backup sh /backup.sh    # manual backup (runs inside the backup container, which has pg_dump); nightly runs automatically
+sh scripts/restore.sh /backups/<stamp>         # restore
 ```
 Reset a staging database to the seed: `sudo docker compose down -v postgres && sudo docker compose up -d postgres`.
 
 ## 5. Porting to another VPS
 
-1. On the old server: `cd deploy && sudo docker compose exec backup /backup.sh` and copy the newest `/backups/<stamp>` directory off the box
+1. On the old server: `cd deploy && sudo docker compose exec backup sh /backup.sh` and copy the newest `/backups/<stamp>` directory off the box
    (`sudo docker cp familyoffice-backup-1:/backups/<stamp> ./`).
 2. On the new server: clone the repo, copy the old `deploy/.env` (same secrets, or the field-encryption key must match),
-   run `DOMAIN=… bash deploy/bootstrap-vps.sh`, then `docker compose stop api worker` and `./scripts/restore.sh <dir>`, then `up -d`.
+   run `DOMAIN=… bash deploy/bootstrap-vps.sh`, then `docker compose stop api worker` and `sh scripts/restore.sh <dir>`, then `up -d`.
 3. Switch DNS. Nothing is host-specific.
 
 ## 6. Troubleshooting — every error met during the first deployment
@@ -78,7 +78,7 @@ Reset a staging database to the seed: `sudo docker compose down -v postgres && s
 | Browser: `DNS_PROBE_FINISHED_NXDOMAIN` for `1.2.3.4.com` | Chrome appended `.com` to a bare IP | type `http://` before the IP |
 | `curl localhost:8080` empty while containers "Up" | Caddy still in restart back-off after config change | `sudo docker compose restart caddy` |
 | `Permission denied` on `pnpm-lock.yaml` after running pnpm in a container | file written as root | `sudo chown $USER:$USER app/pnpm-lock.yaml` |
-| `./scripts/backup.sh: pg_dump: not found` | the script is meant to run inside the backup container | `sudo docker compose exec backup /backup.sh` |
+| `./scripts/backup.sh: pg_dump: not found` | the script is meant to run inside the backup container | `sudo docker compose exec backup sh /backup.sh` |
 | `git fetch`: `Invalid username or token. Password authentication is not supported` | GitHub needs a token, not the account password | create a fine-grained token (Contents: read) and paste it at the password prompt after `git config --global credential.helper store` |
 | `cannot open '.git/FETCH_HEAD': Permission denied` | an earlier `git` ran as root inside a user's checkout | `sudo chown -R $USER:$USER <checkout>` |
 | `migrate`: `type "member_role" already exists` on `001_init.sql` | the database was created by `pg-init.sh` (plain psql) and has no `schema_migrations` rows | baseline once: `create table if not exists schema_migrations (name text primary key, applied_at timestamptz default now())` and insert the file names `pg-init.sh` applied (001–013), then re-run `migrate` |
@@ -119,7 +119,7 @@ Rotate at handover, when someone with access leaves, or if a value may have leak
 rotates the same way: three of them are only a string in a file, three need the thing they authenticate
 changed at the same moment, and one re-encrypts stored data.
 
-**Back up first** — `sudo docker compose exec backup /backup.sh` — and copy the backup off the box. Keep
+**Back up first** — `sudo docker compose exec backup sh /backup.sh` — and copy the backup off the box. Keep
 the current `.env` somewhere safe until the rotation is proven; losing `FIELD_ENCRYPTION_KEY` before its
 data is re-encrypted is unrecoverable.
 
