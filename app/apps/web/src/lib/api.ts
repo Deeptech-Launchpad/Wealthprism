@@ -86,7 +86,12 @@ async function request(path: string, init: RequestInit): Promise<Response> {
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const r = await request(path, { ...init, headers: { ...(init.body != null ? { "Content-Type": "application/json" } : {}), ...(init.headers ?? {}) } });
   if (r.status === 401) { session.set(null); location.href = "/login"; throw new Error("Session expired"); }
-  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).title ?? `HTTP ${r.status}`);
+  if (!r.ok) {
+    const j: any = await r.json().catch(() => ({}));
+    // a 422 carries the field-by-field reasons in errors[]; show them, otherwise "Policy clauses are invalid" gives no clue what to fix
+    const why = Array.isArray(j.errors) ? j.errors.map((e: any) => e?.message).filter(Boolean).join("; ") : "";
+    throw new Error((j.title ?? `HTTP ${r.status}`) + (why ? ` — ${why}` : ""));
+  }
   if (r.status === 204) return null as T;   // "deleted" replies carry no body; parsing one would throw after the action had worked
   return r.json();
 }

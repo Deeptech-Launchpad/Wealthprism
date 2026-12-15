@@ -25,7 +25,7 @@ import analyticsRoutes from "./routes/analytics.js";
 import bankingRoutes, { aaPublicRoutes } from "./routes/banking.js";
 import ingestRoutes, { ingestPublicRoutes } from "./routes/ingest.js";
 import allocationRoutes from "./routes/allocation.js";
-import assetRoutes from "./routes/assets.js";
+import assetRoutes from "./routes/assets.js";
 import lumpSumRoutes from "./routes/lumpsums.js";
 import savingsRoutes from "./routes/savings.js";
 import investmentsRoutes from "./routes/investments.js";
@@ -62,8 +62,14 @@ export function buildApp() {
   app.addHook("onSend", (_req, _reply, payload, done) => { const st = txContext.getStore(); if (!st || st.open === 0) return done(null, payload); Promise.allSettled(st.pending).then(() => done(null, payload)); });
   app.setErrorHandler((err: any, _req, reply) => {
     if (err instanceof ZodError) return reply.code(422).send({ title: "Validation failed", status: 422, errors: err.issues });
+    // Postgres rejects a value of the wrong type (e.g. an id that is not a UUID, code 22P02) — that is bad input, not a server fault
+    if (err?.code === "22P02") return reply.code(400).send({ title: "Invalid value in the request", status: 400 });
     const status = err.statusCode ?? 500;
-    if (status >= 500) app.log.error(err);
+    if (status >= 500) {
+      // the details go to the server log only; the browser gets a generic message, never SQL or table text
+      app.log.error(err);
+      return reply.code(500).send({ title: "Internal error", status: 500 });
+    }
     reply.code(status).send({ title: err.message ?? "Error", status });
   });
   installDelivery();   // notify's e-mail goes through EMAIL_TRANSPORT (log | ses | smtp)
