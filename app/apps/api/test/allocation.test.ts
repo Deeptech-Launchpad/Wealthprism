@@ -96,6 +96,10 @@ describe("asset-class lens", () => {
 });
 
 describe("working capital", () => {
+  // The float and the excess read app_today(). Pin the database's "today" to the demo date for this block only, so the
+  // 45-day window keeps the seeded outflows whatever the real calendar date is (CI was failing from mid-December).
+  beforeAll(() => { process.env.FO_TEST_TODAY = TODAY; });
+  afterAll(() => { delete process.env.FO_TEST_TODAY; });
   it("settings carry the float and the instrument preferences; the plan ladders the excess by horizon with post-tax yields; tasks and the deployed ladder follow", async () => {
     const s = (await get("/working-capital/settings")).body; expect(s.instrument_prefs.yields.liquid_fund).toBe(6.8); expect(s.instrument_prefs.instruments.arbitrage_fund).toMatch(/Kotak/);
     expect((await send("PUT", "/working-capital/settings", { float_days: 45, instrument_prefs: { yields: { bank_fd: 7.3 } } })).body).toMatchObject({ float_days: 45 }); expect((await get("/working-capital/settings")).body.instrument_prefs.yields.bank_fd).toBe(7.3);

@@ -193,7 +193,7 @@ export function solve(snap: RbSnapshot, objective: Objective, constraintsIn: Par
     const latest = addDays(n.date, n.flexibilityDays - c.settlement_buffer_days);
     if (short > 0 && idle > 0) { const amt = r2(Math.min(short, idle)); idle = r2(idle - amt); short = r2(short - amt); const acct = s.cash.find((k) => k.entityId === n.entityId && k.balance > 0) ?? s.cash[0];
       ctx.moves.push({ seq: ++ctx.seq, kind: "hold_cash", entityId: n.entityId, toBankAccountId: acct?.accountId ?? null, amount: amt, plannedDate: s.asOf, earliestDate: s.asOf, latestDate: n.date, settlesOn: s.asOf, reason: `need: ${n.label} ${n.date}`, needId: n.id, estGain: 0, estTax: 0, estCost: 0, exitLoad: 0, constraintsChecked: ["idle cash above float · reserved"], what: `Keep ${inr(amt)} in cash for ${n.label}` });
-      cov.sources.push({ kind: "cash", ref: acct?.accountId ?? "cash", amount: amt, availableOn: s.asOf }); needsPaid += amt; }
+      cov.sources.push({ kind: "cash", ref: acct?.accountId ?? "cash", amount: amt, availableOn: s.asOf }); needsPaid += amt; classAdj.cash = (classAdj.cash ?? 0) - amt; }   // the cash set aside leaves the cash class too, or the after-plan percentages would not add up to 100
     for (const h of s.holdings) { if (short <= 0) break; if (!h.maturesOn || usedMaturity.has(h.id) || h.maturesOn > addDays(latest, 0) || h.maturesOn < s.asOf) continue; const v = value(h); const amt = r2(Math.min(short, v)); usedMaturity.add(h.id); short = r2(short - amt); classAdj[h.allocClass] = (classAdj[h.allocClass] ?? 0) - amt;
       ctx.moves.push({ seq: ++ctx.seq, kind: "redeem", entityId: h.entityId, fromHoldingId: h.id, amount: amt, plannedDate: h.maturesOn, earliestDate: h.maturesOn, latestDate: latest, settlesOn: h.maturesOn, reason: `need: ${n.label} ${n.date} · maturity`, needId: n.id, estGain: 0, estTax: 0, estCost: 0, exitLoad: 0, constraintsChecked: [`matures ${h.maturesOn} before the need ✓`], what: `${h.name} matures — ${inr(amt)} to ${n.label}` });
       cov.sources.push({ kind: "maturity", ref: h.id, amount: amt, availableOn: h.maturesOn }); needsPaid += amt; }
@@ -212,7 +212,8 @@ export function solve(snap: RbSnapshot, objective: Objective, constraintsIn: Par
   }
   // 2. bands (objective-driven targets) funded from remaining idle cash and over-weight sales, within the turnover cap
   let desired: Record<string, number> = {};
-  const mid = allocation(s, classAdj, -needsPaid);
+  // every payment of a need already reduces a class in classAdj, so the total is simply the sum of the classes; subtracting needsPaid from the total as well counted it twice
+  const mid = allocation(s, classAdj);
   if (objective !== "fund_needs_only") {
     for (const a of mid) { if (a.key === "cash" && objective !== "back_to_target") continue;
       const out = (a.min != null && a.actual_pct < a.min) || (a.max != null && a.actual_pct > a.max);
@@ -258,7 +259,7 @@ export function solve(snap: RbSnapshot, objective: Objective, constraintsIn: Par
   const moves = ctx.moves.sort((a, b) => a.plannedDate.localeCompare(b.plannedDate) || a.seq - b.seq).map((m, i) => ({ ...m, seq: i + 1, _old: m.seq } as RbMove & { _old: number }));
   for (const m of moves) if (m.dependsOnSeq != null) { const old = m.dependsOnSeq; m.dependsOnSeq = moves.find((x) => x._old === old)?.seq ?? null; m.constraintsChecked = m.constraintsChecked.map((x) => x.replace(new RegExp(`^after move #${old} `), `after move #${m.dependsOnSeq} `)); }
   for (const cv of coverage) for (const src of cv.sources) if (src.kind === "move") src.ref = String(moves.find((x) => x._old === Number(src.ref))?.seq ?? src.ref);
-  const after = allocation(s, classAdj, -needsPaid).filter((a) => s.targets.some((t) => t.key === a.key) || a.value > 0);
+  const after = allocation(s, classAdj).filter((a) => s.targets.some((t) => t.key === a.key) || a.value > 0);
   for (const a of after) if (a.status === "breach" && desired[a.key] != null) ctx.warnings.push(`${a.key} still outside its band after the plan (${a.actual_pct}%)`);
   const estTax = r2(moves.reduce((x, m) => x + m.estTax, 0)); if (c.max_tax_cost != null && estTax > c.max_tax_cost) ctx.warnings.push(`estimated tax ${inr(estTax)} above the ${inr(c.max_tax_cost)} cap`);
   // the policy's liquidity rule after the whole plan: sales come in, buys go out (needs paid later are not netted here)

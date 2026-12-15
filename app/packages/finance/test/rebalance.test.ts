@@ -96,6 +96,12 @@ describe("solver (FO-163)", () => {
     expect(p.allocationAfter.find((a) => a.key === "equity")!.actual_pct).toBeLessThan(p.allocationAfter.find((a) => a.key === "equity")!.before_pct);
     expect(sells.every((m) => m.quantity! % 1 === 0 || m.kind === "redeem")).toBe(true); // whole shares for listed stock
   });
+  it("the after-plan percentages add up to 100, whether a need is paid from cash or from a sale", () => {
+    for (const make of [() => SNAP(), () => { const s = SNAP(); s.cash = [{ accountId: "icici", entityId: HUF, balance: 1000 }]; s.needs[0].amount = 40000; return s; }]) {
+      const p = solve(make(), "needs_plus_bands");
+      expect(p.allocationAfter.reduce((t, a) => t + a.actual_pct, 0)).toBeCloseTo(100, 0);
+    }
+  });
   it("to_band_edge trims only to the edge; needs_plus_bands leaves in-band classes alone", () => {
     const s = SNAP(); s.needs = [];
     const edge = solve(s, "to_band_edge", { max_turnover_pct: 50 }); expect(edge.allocationAfter.find((a) => a.key === "equity")!.actual_pct).toBeCloseTo(55, 0);
