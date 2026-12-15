@@ -7,6 +7,7 @@ import { withFamily, money } from "../lib/db.js";
 import { notifyTask } from "../lib/notify.js";
 import { bucketDrift, requiredFloat, deployableExcess, xirr } from "@fo/finance";
 import { activeDepositValues } from "../lib/depositvalue.js";
+import { cashflowSummary } from "../lib/cashflow.js";
 
 /** Holdings valued at latest price; PMS/AIF/private without a price row are valued at cost. */
 const HOLDINGS_SQL = `
@@ -133,9 +134,13 @@ export default async function routes(app: FastifyInstance) {
     const outflows = (await c.query("select due_date, amount from committed_outflows where status = 'pending' and due_date >= app_today()")).rows.map((r: any) => ({ dueDate: new Date(r.due_date).toISOString().slice(0, 10), amount: Number(r.amount) }));
     const s = (await c.query("select float_days, buffer_months, idle_days, instrument_prefs from wc_settings")).rows[0] ?? { float_days: 60, buffer_months: 1, idle_days: 30 };
     const avg = Number((await c.query("select coalesce(-sum(amount),0)/3 v from bank_txns where amount < 0 and txn_date > app_today() - 90 and link_type <> 'transfer'")).rows[0].v);
-    const input = { cash, outflows, floatDays: +s.float_days, avgMonthlyOutflow: avg, bufferMonths: +s.buffer_months, asOf: new Date().toISOString().slice(0, 10) };
+    // the monthly expenses you enter on Income & expenses count too: the float is the larger of the bank average and that plan.
+    // Loan EMIs are left out here because they already sit in committed outflows.
+    const plan = await cashflowSummary(c, req.family!.familyId);
+    const planned = Number(plan.lines.filter((l: any) => l.group === "expense" && l.source !== "loan").reduce((t: number, l: any) => t + Number(l.monthly), 0));
+    const input = { cash, outflows, floatDays: +s.float_days, avgMonthlyOutflow: Math.max(avg, planned), bufferMonths: +s.buffer_months, asOf: new Date().toISOString().slice(0, 10) };
     const rf = requiredFloat(input), ex = deployableExcess(input);
-    return { cash_total: money(cash), required_float: money(rf), float_days: +s.float_days, deployable_excess: money(ex), idle_days: +s.idle_days, drag_per_year: money(ex * 0.045), inflation_pct: Number(s.instrument_prefs?.inflation_pct ?? 6), inflation_loss_per_year: money(ex * Number(s.instrument_prefs?.inflation_pct ?? 6) / 100), committed_outflows: outflows.length };
+    return { cash_total: money(cash), required_float: money(rf), float_days: +s.float_days, deployable_excess: money(ex), idle_days: +s.idle_days, drag_per_year: money(ex * 0.045), inflation_pct: Number(s.instrument_prefs?.inflation_pct ?? 6), inflation_loss_per_year: money(ex * Number(s.instrument_prefs?.inflation_pct ?? 6) / 100), committed_outflows: outflows.length, planned_monthly_expenses: money(planned), bank_monthly_outflow: money(avg) };
   }));
 
   app.get("/private-investments", async (req) => withFamily(req.family!.familyId, async (c) => {
