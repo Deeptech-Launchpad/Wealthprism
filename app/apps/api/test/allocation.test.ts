@@ -85,6 +85,14 @@ describe("asset-class lens", () => {
     const mine = await send("POST", "/model-portfolios", { code: "test_barbell", name: "Test barbell", mix: { equity: 50, cash: 50 } }); expect(mine.code).toBe(201); expect(mine.body.bands.equity).toEqual([40, 60]);
     expect((await send("POST", "/model-portfolios", { code: "test_bad", name: "Bad", mix: { equity: 50, cash: 40 } })).code).toBe(422);
   });
+  it("re-applying the model that is already set rewrites its targets, so a manual change is put back", async () => {
+    const moderate = (await get("/model-portfolios")).body.find((m: any) => m.code === "moderate");
+    expect((await send("PUT", "/asset-class-targets", { targets: [{ alloc_class: "equity", target_pct: 100 }] })).code).toBe(200);
+    expect((await send("PUT", "/allocation/policy", { model_portfolio_id: moderate.id })).code).toBe(200);
+    const t = (await get("/asset-class-targets")).body;
+    expect(t.find((x: any) => x.alloc_class === "equity")).toMatchObject({ target_pct: 60 });
+    expect(t.reduce((s: number, x: any) => s + x.target_pct, 0)).toBe(100);
+  });
   it("the allocation policy carries the review cadence: a review due within 30 days raises a task, recording it moves the date on", async () => {
     const p = (await get("/allocation/policy")).body; expect(p).toMatchObject({ strategy: "strategic", model_code: "moderate", review_every_months: 6, next_review_on: "2026-10-01", include_self_occupied: false });
     const rv = await run((c) => gen("allocation_review").run(c, FAMILY, TODAY)); expect(rv.drafts.length).toBe(1); expect(rv.drafts[0]).toMatchObject({ due_date: "2026-10-01", source_type: "allocation_review", severity: 3 });
