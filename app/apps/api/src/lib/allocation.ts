@@ -187,7 +187,8 @@ export async function putAllocationPolicy(c: pg.PoolClient, familyId: string, b:
   const next = b.next_review_on === undefined ? cur.next_review_on ?? addMonths(today(), months) : b.next_review_on ?? addMonths(today(), months);
   await c.query("insert into allocation_policies (family_id, strategy, model_portfolio_id, review_every_months, next_review_on, rebalance_trigger_pp, include_self_occupied, include_epf_ppf, updated_at) values ($1,$2,$3,$4,$5,$6,$7,$8,now()) on conflict (family_id) do update set strategy=excluded.strategy, model_portfolio_id=excluded.model_portfolio_id, review_every_months=excluded.review_every_months, next_review_on=excluded.next_review_on, rebalance_trigger_pp=excluded.rebalance_trigger_pp, include_self_occupied=excluded.include_self_occupied, include_epf_ppf=excluded.include_epf_ppf, updated_at=now()",
     [familyId, b.strategy ?? cur.strategy, b.model_portfolio_id === undefined ? cur.model_portfolio_id : b.model_portfolio_id, months, next, b.rebalance_trigger_pp ?? cur.rebalance_trigger_pp ?? 5, b.include_self_occupied ?? cur.include_self_occupied, b.include_epf_ppf ?? cur.include_epf_ppf]);
-  if (b.model_portfolio_id && b.model_portfolio_id !== cur.model_portfolio_id) await putAssetClassTargets(c, familyId, { model_portfolio_id: b.model_portfolio_id });
+  // rewrite the targets on every apply, including re-applying the model already set, so a manual change is put back
+  if (b.model_portfolio_id) await putAssetClassTargets(c, familyId, { model_portfolio_id: b.model_portfolio_id });
   return allocationPolicy(c, familyId);
 }
 const classOf = (p: any): string => { const k = String(p.alloc_class ?? ""); if (CLASSES.includes(k as any)) return k; if (k === "arbitrage") return "debt"; if (p.type === "property") return "real_estate"; if (p.type === "bank_account") return "cash"; if (p.type === "private_investment" || p.type === "pms" || p.type === "aif") return "alternatives"; return "equity"; };
