@@ -11,6 +11,8 @@ import { accountBalance } from "./savings.js";
 
 export class AllocError extends Error { constructor(public status: number, message: string, public extra?: Record<string, unknown>) { super(message); } }
 export const today = () => new Date().toISOString().slice(0, 10);
+// pg returns a DATE as local midnight; reading it back with toISOString() shifts it a day earlier east of UTC (IST), so take the local calendar date
+const dateOnly = (d: any): string => d instanceof Date ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` : String(d).slice(0, 10);
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const addMonths = (iso: string, n: number) => { const d = new Date(iso + "T00:00:00Z"); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 10); };
 const BUCKETS = ["liquidity", "income", "growth"] as const; type Bucket = (typeof BUCKETS)[number];
@@ -180,7 +182,7 @@ export async function putAssetClassTargets(c: pg.PoolClient, familyId: string, b
 }
 export async function allocationPolicy(c: pg.PoolClient, familyId: string) {
   const p = (await c.query("select p.*, m.code model_code, m.name model_name from allocation_policies p left join model_portfolios m on m.id=p.model_portfolio_id where p.family_id=$1", [familyId])).rows[0];
-  return p ? { strategy: p.strategy, model_portfolio_id: p.model_portfolio_id, model_code: p.model_code, model_name: p.model_name, review_every_months: p.review_every_months, next_review_on: p.next_review_on ? new Date(p.next_review_on).toISOString().slice(0, 10) : null, rebalance_trigger_pp: p.rebalance_trigger_pp == null ? null : Number(p.rebalance_trigger_pp), include_self_occupied: p.include_self_occupied, include_epf_ppf: p.include_epf_ppf, updated_at: p.updated_at } : { strategy: "strategic", model_portfolio_id: null, model_code: null, model_name: null, review_every_months: 6, next_review_on: null, rebalance_trigger_pp: 5, include_self_occupied: false, include_epf_ppf: true, updated_at: null };
+  return p ? { strategy: p.strategy, model_portfolio_id: p.model_portfolio_id, model_code: p.model_code, model_name: p.model_name, review_every_months: p.review_every_months, next_review_on: p.next_review_on ? dateOnly(p.next_review_on) : null, rebalance_trigger_pp: p.rebalance_trigger_pp == null ? null : Number(p.rebalance_trigger_pp), include_self_occupied: p.include_self_occupied, include_epf_ppf: p.include_epf_ppf, updated_at: p.updated_at } : { strategy: "strategic", model_portfolio_id: null, model_code: null, model_name: null, review_every_months: 6, next_review_on: null, rebalance_trigger_pp: 5, include_self_occupied: false, include_epf_ppf: true, updated_at: null };
 }
 export async function putAllocationPolicy(c: pg.PoolClient, familyId: string, b: { strategy?: string; model_portfolio_id?: string | null; review_every_months?: number; next_review_on?: string | null; rebalance_trigger_pp?: number; include_self_occupied?: boolean; include_epf_ppf?: boolean }) {
   const cur = await allocationPolicy(c, familyId); const months = b.review_every_months ?? cur.review_every_months ?? 6;
